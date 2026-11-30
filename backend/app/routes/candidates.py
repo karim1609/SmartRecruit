@@ -1,16 +1,29 @@
 
+import logging
 import os
 import shutil
 import uuid
 from datetime import datetime, timezone
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.database.connection import candidates_collection
 from app.core.dependencies import require_role
+from app.database.connection import candidates_collection
+from app.services.cv_extraction_service import (
+    CorruptedDocumentError,
+    DocumentExtractionError,
+    EmptyDocumentError,
+    FileSizeExceededError,
+    NoExtractableTextError,
+    PasswordProtectedError,
+    UnsupportedFormatError,
+)
+from app.services.cv_service import cv_service
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -150,45 +163,37 @@ async def upload_candidate_cv(
             detail="Candidate profile not found"
         )
 
-    allowed_exts = {".pdf", ".doc", ".docx", ".txt", ".rtf"}
-    ext = os.path.splitext(file.filename or "")[1].lower()
-    if ext not in allowed_exts:
+    try:
+        result = await cv_service.process_and_save_candidate_cv(
+            candidate_id=candidate["_id"],
+            file=file,
+            original_filename=file.filename,
+        )
+        return {
+            "message": "CV uploaded and processed successfully",
+            "cv_filename": result["cv_filename"],
+            "parsed_skills": result["parsed_skills"],
+            "years_of_experience": result["years_of_experience"],
+            "qdrant_indexed": result["qdrant_indexed"],
+        }
+    except (
+        UnsupportedFormatError,
+        FileSizeExceededError,
+        CorruptedDocumentError,
+        EmptyDocumentError,
+        PasswordProtectedError,
+        NoExtractableTextError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid file format. Allowed: PDF, DOC, DOCX, TXT, RTF"
+            detail=str(exc)
         )
-
-    os.makedirs(CV_UPLOAD_DIR, exist_ok=True)
-    file_id = uuid.uuid4().hex
-    safe_filename = "".join(c for c in (file.filename or "cv.pdf") if c.isalnum() or c in "._- ")
-    saved_name = f"profile_{candidate['_id']}_{file_id}_{safe_filename}"
-    saved_path = os.path.join(CV_UPLOAD_DIR, saved_name)
-
-    # Delete previous file if exists
-    old_path = candidate.get("cv_path")
-    if old_path and os.path.exists(old_path):
-        try:
-            os.remove(old_path)
-        except OSError:
-            pass
-
-    with open(saved_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-
-    now = datetime.now(timezone.utc)
-    candidates_collection.update_one(
-        {"_id": candidate["_id"]},
-        {"$set": {
-            "cv_filename": file.filename,
-            "cv_path": saved_path,
-            "updated_at": now
-        }}
-    )
-
-    return {
-        "message": "CV uploaded successfully",
-        "cv_filename": file.filename
-    }
+    except Exception as exc:
+        logger.error("CV processing error for candidate %s: %s", candidate["_id"], exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to process CV: {str(exc)}"
+        )
 
 
 @router.get("/me/cv")
@@ -215,27 +220,45 @@ def get_candidate_cv(
     )
 
 
+@router.get("/{candidate_id}/cv")
+def get_candidate_cv_by_id(
+    candidate_id: str,
+    current_user: dict = Depends(require_role("recruiter", "admin")),
+):
+    """Allow recruiters and admins to download a candidate's CV from matching or search."""
+    try:
+        cand_oid = ObjectId(candidate_id)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid candidate ID"
+        )
+
+    candidate = candidates_collection.find_one({"_id": cand_oid})
+    if not candidate or not candidate.get("cv_path") or not os.path.exists(candidate["cv_path"]):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="CV file not found"
+        )
+
+    cv_filename = candidate.get("cv_filename", "resume.pdf")
+    media_type = "application/pdf" if cv_filename.lower().endswith(".pdf") else "application/octet-stream"
+
+    return FileResponse(
+        path=candidate["cv_path"],
+        filename=cv_filename,
+        media_type=media_type,
+    )
+
+
 @router.delete("/me/cv", status_code=status.HTTP_204_NO_CONTENT)
-def delete_candidate_cv(
+async def delete_candidate_cv(
     current_user: dict = Depends(require_role("candidate"))
 ):
     candidate = candidates_collection.find_one({
         "user_id": current_user["id"]
     })
-
-    if candidate and candidate.get("cv_path") and os.path.exists(candidate["cv_path"]):
-        try:
-            os.remove(candidate["cv_path"])
-        except OSError:
-            pass
-
-    candidates_collection.update_one(
-        {"user_id": current_user["id"]},
-        {"$set": {
-            "cv_filename": None,
-            "cv_path": None,
-            "updated_at": datetime.now(timezone.utc)
-        }}
-    )
+    if candidate:
+        await cv_service.delete_candidate_cv(candidate["_id"])
 
     return None
