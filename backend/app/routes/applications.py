@@ -375,6 +375,96 @@ def get_application_cv(
 
 
 # =====================================
+# HYDRATION HELPER
+# =====================================
+
+def hydrate_applications(applications: list[dict]) -> list[dict]:
+    """Hydrate application dictionaries with job_title, company_name, candidate_name, candidate_email."""
+    if not applications:
+        return []
+
+    # 1. Collect IDs
+    job_ids = []
+    cand_ids = []
+    for app in applications:
+        jid = app.get("job_offer_id")
+        if jid:
+            try:
+                job_ids.append(ObjectId(jid))
+            except Exception:
+                pass
+        cid = app.get("candidate_id")
+        if cid:
+            try:
+                cand_ids.append(ObjectId(cid))
+            except Exception:
+                pass
+
+    # 2. Query Job Offers and Company IDs
+    jobs_map = {}
+    company_ids = []
+    if job_ids:
+        for job in job_offers_collection.find({"_id": {"$in": job_ids}}, {"title": 1, "company_id": 1}):
+            jobs_map[str(job["_id"])] = job
+            cid = job.get("company_id")
+            if cid:
+                try:
+                    company_ids.append(ObjectId(cid))
+                except Exception:
+                    pass
+
+    # 3. Query Companies
+    companies_map = {}
+    if company_ids:
+        for comp in companies_collection.find({"_id": {"$in": company_ids}}, {"name": 1}):
+            companies_map[str(comp["_id"])] = comp.get("name")
+
+    # 4. Query Candidates and User IDs
+    candidates_map = {}
+    user_ids = []
+    if cand_ids:
+        for cand in candidates_collection.find({"_id": {"$in": cand_ids}}, {"full_name": 1, "user_id": 1}):
+            candidates_map[str(cand["_id"])] = cand
+            uid = cand.get("user_id")
+            if uid:
+                try:
+                    user_ids.append(ObjectId(uid))
+                except Exception:
+                    pass
+
+    # 5. Query Users (for emails)
+    users_map = {}
+    if user_ids:
+        for u in users_collection.find({"_id": {"$in": user_ids}}, {"email": 1}):
+            users_map[str(u["_id"])] = u.get("email")
+
+    # 6. Hydrate applications
+    for app in applications:
+        app["id"] = str(app["_id"])
+        jid = str(app.get("job_offer_id"))
+        job = jobs_map.get(jid)
+        if job:
+            app["job_title"] = job.get("title")
+            cid = str(job.get("company_id"))
+            app["company_name"] = companies_map.get(cid)
+        else:
+            app["job_title"] = None
+            app["company_name"] = None
+
+        cid = str(app.get("candidate_id"))
+        cand = candidates_map.get(cid)
+        if cand:
+            app["candidate_name"] = cand.get("full_name")
+            uid = str(cand.get("user_id"))
+            app["candidate_email"] = users_map.get(uid)
+        else:
+            app["candidate_name"] = None
+            app["candidate_email"] = None
+
+    return applications
+
+
+# =====================================
 # 2. GET MY APPLICATIONS (CANDIDATE)
 # =====================================
 
@@ -408,15 +498,8 @@ def get_my_applications(
         .limit(limit)
     )
 
-    applications = []
-
-    for application in cursor:
-
-        application["id"] = str(application["_id"])
-
-        applications.append(application)
-
-    return applications
+    applications = list(cursor)
+    return hydrate_applications(applications)
 
 
 # =====================================
@@ -481,15 +564,8 @@ def get_received_applications(
         .limit(limit)
     )
 
-    applications = []
-
-    for application in cursor:
-
-        application["id"] = str(application["_id"])
-
-        applications.append(application)
-
-    return applications
+    applications = list(cursor)
+    return hydrate_applications(applications)
 
 
 # =====================================
@@ -539,7 +615,7 @@ def get_application_details(
 
     application["id"] = str(application["_id"])
 
-    return application
+    return hydrate_applications([application])[0]
 
 
 # =====================================

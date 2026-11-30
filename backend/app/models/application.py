@@ -54,3 +54,7 @@ class ApplicationResponse(ApplicationBase):
     status: ApplicationStatus
     applied_at: datetime
     updated_at: datetime
+    job_title: str | None = None
+    company_name: str | None = None
+    candidate_name: str | None = None
+    candidate_email: str | None = None
