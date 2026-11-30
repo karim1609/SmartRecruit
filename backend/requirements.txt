@@ -14,10 +14,9 @@ neo4j
 
 PyMuPDF
 python-docx
-# sentence-transformers  # Uncomment when AI matching is implemented
-# torch              # Install CPU-only: pip install torch --index-url https://download.pytorch.org/whl/cpu
-# numpy              # Uncomment when AI matching/CV parsing is implemented
-# scikit-learn       # Uncomment when AI matching is implemented
+sentence-transformers
+numpy
+scikit-learn
 
 python-multipart
 

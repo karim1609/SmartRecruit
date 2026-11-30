@@ -27,6 +27,18 @@ class Settings(BaseSettings):
     # Qdrant
     QDRANT_URL: str = "http://qdrant:6333"
     QDRANT_COLLECTION: str = "candidates"
+    QDRANT_API_KEY: str | None = None
+
+    # AI / Embedding
+    EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
+    EMBEDDING_DIMENSION: int = 384
+    MAX_CV_FILE_SIZE_MB: int = 10
+
+    # Matching & Cache Settings
+    MATCHING_CACHE_TTL_SECONDS: int = 3600
+    MATCHING_WEIGHT_SEMANTIC: float = 0.50
+    MATCHING_WEIGHT_SKILLS: float = 0.30
+    MATCHING_WEIGHT_EXPERIENCE: float = 0.20
 
     # Redis
     REDIS_URL: str = "redis://redis:6379"
