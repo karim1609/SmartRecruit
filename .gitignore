@@ -80,3 +80,10 @@ logs/
 # ==============================
 build/
 *.egg-info/
+
+# ==============================
+# AI Agent Configs
+# ==============================
+OPENCODE.md
+AGENT.md
+.opencode/
