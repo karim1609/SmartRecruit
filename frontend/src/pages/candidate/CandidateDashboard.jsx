@@ -270,7 +270,7 @@ export default function CandidateDashboard() {
             {recommendedJobs.map((job) => (
               <div
                 key={job.id}
-                className="border border-slate-200 hover:border-indigo-200 hover:shadow-xs rounded-xl p-4 transition-all flex flex-col justify-between space-y-3"
+                className="border border-slate-200 hover:border-indigo-200 hover:shadow-sm rounded-xl p-4 transition-all flex flex-col justify-between space-y-3"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
