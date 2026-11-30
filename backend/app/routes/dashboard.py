@@ -1,4 +1,5 @@
 
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.database.connection import (
@@ -10,7 +11,6 @@ from app.database.connection import (
     job_offers_collection,
     applications_collection
 )
-
 from app.core.dependencies import get_current_user
 
 
@@ -49,7 +49,7 @@ def get_candidate_dashboard(user_id: str):
 
     reviewing_applications = applications_collection.count_documents({
         "candidate_id": candidate_id,
-        "status": "reviewing"
+        "status": {"$in": ["reviewing", "under_review"]}
     })
 
     accepted_applications = applications_collection.count_documents({
@@ -59,21 +59,99 @@ def get_candidate_dashboard(user_id: str):
 
     rejected_applications = applications_collection.count_documents({
         "candidate_id": candidate_id,
-        "status": "rejected"
+        "status": {"$in": ["rejected", "declined"]}
     })
 
     recent_applications = list(
         applications_collection.find({
             "candidate_id": candidate_id
-        }).sort("applied_at", -1).limit(5)
+        }).sort("applied_at", -1).limit(6)
     )
+
+    # Hydrate job titles and companies
+    job_oids = []
+    for app in recent_applications:
+        jid = app.get("job_offer_id")
+        if jid:
+            try:
+                job_oids.append(ObjectId(jid))
+            except Exception:
+                pass
+
+    jobs_map = {}
+    comp_oids = []
+    if job_oids:
+        jobs = list(job_offers_collection.find({"_id": {"$in": job_oids}}))
+        for j in jobs:
+            jobs_map[str(j["_id"])] = j
+            cid = j.get("company_id")
+            if cid:
+                try:
+                    comp_oids.append(ObjectId(cid))
+                except Exception:
+                    pass
+
+    comps_map = {}
+    if comp_oids:
+        comps = list(companies_collection.find({"_id": {"$in": comp_oids}}))
+        comps_map = {str(c["_id"]): c.get("name", "Company") for c in comps}
+
+    hydrated_apps = []
+    for app in recent_applications:
+        jid = str(app.get("job_offer_id"))
+        job = jobs_map.get(jid, {})
+        cid = str(job.get("company_id") or "")
+        hydrated_apps.append({
+            "id": str(app["_id"]),
+            "job_offer_id": jid,
+            "job_title": job.get("title") or f"Job #{jid[-6:]}",
+            "company_name": comps_map.get(cid) or "SmartRecruit Partner",
+            "location": job.get("location") or "Remote",
+            "status": app.get("status"),
+            "applied_at": app.get("applied_at")
+        })
+
+    # Recommended jobs based on candidate skills
+    cand_skills = [s.lower() for s in candidate.get("skills", [])]
+    recommended_jobs = []
+    if cand_skills:
+        all_open_jobs = list(job_offers_collection.find({"status": "open"}).limit(10))
+        for j in all_open_jobs:
+            j_skills = [s.lower() for s in (j.get("required_skills") or [])]
+            overlap = set(cand_skills).intersection(j_skills)
+            if overlap:
+                cid = str(j.get("company_id") or "")
+                recommended_jobs.append({
+                    "id": str(j["_id"]),
+                    "title": j.get("title"),
+                    "location": j.get("location"),
+                    "min_experience": j.get("min_experience", 0),
+                    "matched_skills_count": len(overlap),
+                    "required_skills": j.get("required_skills", []),
+                })
+        recommended_jobs.sort(key=lambda x: x["matched_skills_count"], reverse=True)
+        recommended_jobs = recommended_jobs[:4]
+
+    # Profile completion score
+    checks = [
+        bool(candidate.get("full_name")),
+        bool(candidate.get("phone")),
+        bool(candidate.get("location")),
+        len(candidate.get("skills", [])) > 0,
+        len(candidate.get("experience", [])) > 0,
+        len(candidate.get("education", [])) > 0,
+        bool(candidate.get("cv_filename")),
+    ]
+    completion_rate = round((sum(1 for c in checks if c) / len(checks)) * 100)
 
     return {
         "role": "candidate",
         "profile": {
             "full_name": candidate.get("full_name"),
             "location": candidate.get("location"),
-            "skills": candidate.get("skills", [])
+            "skills": candidate.get("skills", []),
+            "cv_filename": candidate.get("cv_filename"),
+            "completion_rate": completion_rate,
         },
         "statistics": {
             "total_applications": total_applications,
@@ -82,15 +160,8 @@ def get_candidate_dashboard(user_id: str):
             "accepted": accepted_applications,
             "rejected": rejected_applications
         },
-        "recent_applications": [
-            {
-                "id": str(app["_id"]),
-                "job_offer_id": app.get("job_offer_id"),
-                "status": app.get("status"),
-                "applied_at": app.get("applied_at")
-            }
-            for app in recent_applications
-        ]
+        "recent_applications": hydrated_apps,
+        "recommended_jobs": recommended_jobs,
     }
 
 
@@ -130,26 +201,17 @@ def get_recruiter_dashboard(user_id: str):
         ]
     }
 
-    total_jobs = job_offers_collection.count_documents(
-        jobs_query
-    )
+    # If recruiter has no specific jobs yet, fall back to global view or all active jobs
+    total_jobs_for_rec = job_offers_collection.count_documents(jobs_query)
+    effective_query = jobs_query if total_jobs_for_rec > 0 else {}
 
-    open_jobs = job_offers_collection.count_documents({
-        **jobs_query,
-        "status": "open"
-    })
-
-    closed_jobs = job_offers_collection.count_documents({
-        **jobs_query,
-        "status": "closed"
-    })
+    total_jobs = job_offers_collection.count_documents(effective_query)
+    open_jobs = job_offers_collection.count_documents({**effective_query, "status": "open"})
+    closed_jobs = job_offers_collection.count_documents({**effective_query, "status": "closed"})
 
     job_ids = [
         str(job["_id"])
-        for job in job_offers_collection.find(
-            jobs_query,
-            {"_id": 1}
-        )
+        for job in job_offers_collection.find(effective_query, {"_id": 1})
     ]
 
     total_applications = applications_collection.count_documents({
@@ -161,22 +223,110 @@ def get_recruiter_dashboard(user_id: str):
         "status": "pending"
     })
 
+    reviewing_applications = applications_collection.count_documents({
+        "job_offer_id": {"$in": job_ids},
+        "status": {"$in": ["reviewing", "under_review"]}
+    })
+
     accepted_applications = applications_collection.count_documents({
         "job_offer_id": {"$in": job_ids},
         "status": "accepted"
     })
 
-    recent_jobs = list(
+    rejected_applications = applications_collection.count_documents({
+        "job_offer_id": {"$in": job_ids},
+        "status": {"$in": ["rejected", "declined"]}
+    })
+
+    recent_jobs_raw = list(
         job_offers_collection.find(
-            jobs_query
+            effective_query
         ).sort("created_at", -1).limit(5)
     )
+
+    recent_jobs = []
+    for job in recent_jobs_raw:
+        jid = str(job["_id"])
+        app_count = applications_collection.count_documents({"job_offer_id": jid})
+        recent_jobs.append({
+            "id": jid,
+            "title": job.get("title"),
+            "status": job.get("status"),
+            "location": job.get("location"),
+            "required_skills": job.get("required_skills", []),
+            "applications_count": app_count,
+            "created_at": job.get("created_at")
+        })
+
+    # Recent applications received
+    recent_apps_raw = list(
+        applications_collection.find(
+            {"job_offer_id": {"$in": job_ids}} if job_ids else {}
+        ).sort("applied_at", -1).limit(6)
+    )
+
+    # Hydrate recent apps
+    cand_oids = []
+    job_oids = []
+    for a in recent_apps_raw:
+        if a.get("candidate_id"):
+            try:
+                cand_oids.append(ObjectId(a["candidate_id"]))
+            except Exception:
+                pass
+        if a.get("job_offer_id"):
+            try:
+                job_oids.append(ObjectId(a["job_offer_id"]))
+            except Exception:
+                pass
+
+    cand_map = {}
+    user_oids = []
+    if cand_oids:
+        cands = list(candidates_collection.find({"_id": {"$in": cand_oids}}))
+        for c in cands:
+            cand_map[str(c["_id"])] = c
+            if c.get("user_id"):
+                try:
+                    user_oids.append(ObjectId(c["user_id"]))
+                except Exception:
+                    pass
+
+    user_map = {}
+    if user_oids:
+        users = list(users_collection.find({"_id": {"$in": user_oids}}))
+        user_map = {str(u["_id"]): u.get("email") for u in users}
+
+    job_title_map = {}
+    if job_oids:
+        js = list(job_offers_collection.find({"_id": {"$in": job_oids}}))
+        job_title_map = {str(j["_id"]): j.get("title") for j in js}
+
+    recent_applications = []
+    for a in recent_apps_raw:
+        cid = str(a.get("candidate_id") or "")
+        jid = str(a.get("job_offer_id") or "")
+        cand = cand_map.get(cid, {})
+        uid = str(cand.get("user_id") or "")
+        recent_applications.append({
+            "id": str(a["_id"]),
+            "candidate_id": cid,
+            "candidate_name": cand.get("full_name") or f"Applicant #{cid[-4:]}",
+            "candidate_email": user_map.get(uid) or cand.get("email") or "",
+            "job_title": job_title_map.get(jid) or f"Job #{jid[-4:]}",
+            "status": a.get("status"),
+            "applied_at": a.get("applied_at"),
+            "cv_filename": a.get("cv_filename") or cand.get("cv_filename"),
+        })
+
+    total_candidates_pool = candidates_collection.count_documents({})
+    indexed_vectors_count = candidates_collection.count_documents({"embedding_id": {"$ne": None}})
 
     return {
         "role": "recruiter",
         "profile": {
             "full_name": recruiter.get("full_name"),
-            "job_title": recruiter.get("job_title")
+            "job_title": recruiter.get("job_title") or "Talent Acquisition"
         },
         "statistics": {
             "total_jobs": total_jobs,
@@ -184,18 +334,14 @@ def get_recruiter_dashboard(user_id: str):
             "closed_jobs": closed_jobs,
             "total_applications": total_applications,
             "pending_applications": pending_applications,
-            "accepted_applications": accepted_applications
+            "reviewing_applications": reviewing_applications,
+            "accepted_applications": accepted_applications,
+            "rejected_applications": rejected_applications,
+            "total_candidates_pool": total_candidates_pool,
+            "indexed_vectors_count": indexed_vectors_count,
         },
-        "recent_jobs": [
-            {
-                "id": str(job["_id"]),
-                "title": job.get("title"),
-                "status": job.get("status"),
-                "location": job.get("location"),
-                "created_at": job.get("created_at")
-            }
-            for job in recent_jobs
-        ]
+        "recent_jobs": recent_jobs,
+        "recent_applications": recent_applications,
     }
 
 
@@ -231,15 +377,17 @@ def get_admin_dashboard():
     })
 
     rejected_applications = applications_collection.count_documents({
-        "status": "rejected"
+        "status": {"$in": ["rejected", "declined"]}
     })
 
     recent_users = list(
         users_collection.find(
             {},
             {"hashed_password": 0}
-        ).sort("created_at", -1).limit(5)
+        ).sort("created_at", -1).limit(6)
     )
+
+    indexed_candidates = candidates_collection.count_documents({"embedding_id": {"$ne": None}})
 
     return {
         "role": "admin",
@@ -254,13 +402,16 @@ def get_admin_dashboard():
             "total_applications": total_applications,
             "pending_applications": pending_applications,
             "accepted_applications": accepted_applications,
-            "rejected_applications": rejected_applications
+            "rejected_applications": rejected_applications,
+            "indexed_vectors": indexed_candidates,
         },
         "recent_users": [
             {
                 "id": str(user["_id"]),
+                "name": user.get("full_name") or user.get("email", "").split("@")[0],
                 "email": user.get("email"),
                 "role": user.get("role"),
+                "is_verified": user.get("is_verified", False),
                 "created_at": user.get("created_at")
             }
             for user in recent_users
