@@ -1,12 +1,18 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, Navigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import toast from 'react-hot-toast'
 import { User, Mail, Lock, Briefcase, ArrowRight } from 'lucide-react'
 
 export default function Register() {
-  const { register, loading } = useAuth()
+  const { user, register, loading } = useAuth()
   const navigate = useNavigate()
+
+  if (user) {
+    if (user.role === 'candidate') return <Navigate to="/candidate/dashboard" replace />
+    if (user.role === 'recruiter') return <Navigate to="/recruiter/dashboard" replace />
+    if (user.role === 'admin') return <Navigate to="/admin/dashboard" replace />
+  }
   const [form, setForm] = useState({
     email: '',
     password: '',

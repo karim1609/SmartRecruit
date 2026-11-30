@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'react-hot-toast'
-import { AuthProvider } from './context/AuthContext'
+import { AuthProvider, useAuth } from './context/AuthContext'
 import ProtectedRoute from './routes/ProtectedRoute'
 
 // Layouts
@@ -34,6 +34,15 @@ import AdminJobOffers from './pages/admin/JobOffers'
 import AdminApplications from './pages/admin/Applications'
 
 import NotFound from './pages/NotFound'
+
+function RootRedirect() {
+  const { user } = useAuth()
+  if (!user) return <Navigate to="/login" replace />
+  if (user.role === 'candidate') return <Navigate to="/candidate/dashboard" replace />
+  if (user.role === 'recruiter') return <Navigate to="/recruiter/dashboard" replace />
+  if (user.role === 'admin') return <Navigate to="/admin/dashboard" replace />
+  return <Navigate to="/login" replace />
+}
 
 export default function App() {
   return (
@@ -100,7 +109,7 @@ export default function App() {
           </Route>
 
           {/* Root redirect */}
-          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route path="/" element={<RootRedirect />} />
 
           {/* 404 */}
           <Route path="*" element={<NotFound />} />
