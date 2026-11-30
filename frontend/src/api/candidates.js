@@ -14,4 +14,7 @@ export const uploadCandidateCV = (file) => {
 export const downloadCandidateCV = () =>
   api.get('/candidates/me/cv', { responseType: 'blob' })
 
+export const downloadCandidateCVById = (candidateId) =>
+  api.get(`/candidates/${candidateId}/cv`, { responseType: 'blob' })
+
 export const deleteCandidateCV = () => api.delete('/candidates/me/cv')
