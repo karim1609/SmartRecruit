@@ -1,11 +1,27 @@
-import { useState, useEffect } from 'react'
-import { Menu, Bell, Search, Sparkles, ChevronDown } from 'lucide-react'
+import { useState, useEffect, useRef } from 'react'
+import { Menu, Bell, Search, ChevronDown, User, LogOut, Settings } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import CommandPalette from './common/CommandPalette'
 
+const roleLabel = {
+  candidate: 'Job Seeker',
+  recruiter: 'Recruiter',
+  admin: 'Administrator',
+}
+
+const profilePathByRole = {
+  candidate: '/candidate/profile',
+  recruiter: '/recruiter/profile',
+  admin: '/admin/users',
+}
+
 export default function Navbar({ onMenuClick }) {
-  const { user } = useAuth()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef(null)
 
   // Listen for Cmd+K / Ctrl+K
   useEffect(() => {
@@ -19,13 +35,37 @@ export default function Navbar({ onMenuClick }) {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
+  // Close profile menu on outside click / Escape
+  useEffect(() => {
+    if (!menuOpen) return
+    const handlePointer = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false)
+    }
+    const handleKey = (e) => { if (e.key === 'Escape') setMenuOpen(false) }
+    document.addEventListener('mousedown', handlePointer)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handlePointer)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [menuOpen])
+
+  const initial = (user?.full_name || user?.email || 'U')[0].toUpperCase()
+  const profilePath = profilePathByRole[user?.role]
+
+  const handleSignOut = () => {
+    setMenuOpen(false)
+    logout()
+  }
+
   return (
     <>
-      <header className="bg-white/80 backdrop-blur-md border-b border-slate-200/80 px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
+      <header className="bg-white/85 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 py-2.5 flex items-center justify-between sticky top-0 z-20">
         <div className="flex items-center gap-3">
           <button
             onClick={onMenuClick}
-            className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 lg:hidden transition-colors"
+            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 lg:hidden transition-colors"
+            aria-label="Open navigation"
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -34,47 +74,111 @@ export default function Navbar({ onMenuClick }) {
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
-            className="hidden md:flex items-center gap-2 bg-slate-100/70 hover:bg-slate-100 text-slate-400 hover:text-slate-600 rounded-xl px-3.5 py-1.5 text-xs w-72 border border-slate-200/60 transition-colors text-left"
+            className="hidden md:flex items-center gap-2 bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-slate-700 rounded-lg px-3 py-1.5 text-xs w-72 border border-slate-200 transition-colors text-left"
           >
-            <Search className="w-3.5 h-3.5 text-slate-400" />
-            <span>Search jobs, candidates, pages...</span>
-            <kbd className="ml-auto bg-white px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 border border-slate-200 shadow-2xs">⌘K</kbd>
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="truncate">Search jobs, candidates, pages...</span>
+            <kbd className="ml-auto kbd shrink-0">⌘K</kbd>
           </button>
         </div>
 
-      <div className="flex items-center gap-4">
-        {/* Role badge */}
-        <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
-          <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 animate-pulse" />
-          {user?.role === 'candidate' ? 'Job Seeker' : user?.role === 'recruiter' ? 'Recruiter Pro' : 'Administrator'}
-        </span>
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Compact role badge */}
+          <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100">
+            {roleLabel[user?.role] || 'Member'}
+          </span>
 
-        {/* Notifications Icon */}
-        <button className="relative p-2 rounded-xl text-slate-500 hover:bg-slate-100 transition-colors">
-          <Bell className="w-4 h-4" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-600" />
-        </button>
+          {/* Notification trigger */}
+          <button
+            type="button"
+            className="relative icon-btn"
+            aria-label="Notifications"
+            title="Notifications"
+          >
+            <Bell className="w-4 h-4" />
+          </button>
 
-        {/* User avatar menu */}
-        <div className="flex items-center gap-3 pl-3 border-l border-slate-200">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-sm shadow-indigo-200 font-semibold text-sm">
-            {(user?.full_name || user?.email || 'U')[0].toUpperCase()}
-          </div>
-          <div className="hidden sm:block text-left">
-            <p className="text-xs font-bold text-slate-900 leading-tight truncate max-w-[140px]">
-              {user?.full_name || user?.email}
-            </p>
-            <p className="text-[11px] font-medium text-slate-400 capitalize">{user?.role}</p>
+          {/* Compact profile menu */}
+          <div className="relative" ref={menuRef}>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(prev => !prev)}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              className={`flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-lg border transition-colors ${
+                menuOpen ? 'bg-slate-50 border-slate-200' : 'border-transparent hover:bg-slate-50 hover:border-slate-200'
+              }`}
+            >
+              <span className="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-semibold text-xs shrink-0">
+                {initial}
+              </span>
+              <span className="hidden sm:block text-left min-w-0">
+                <span className="block text-xs font-semibold text-slate-900 leading-tight truncate max-w-[140px]">
+                  {user?.full_name || user?.email}
+                </span>
+                <span className="block text-[11px] font-medium text-slate-500 capitalize leading-tight truncate max-w-[140px]">
+                  {user?.role}
+                </span>
+              </span>
+              <ChevronDown className={`w-3.5 h-3.5 text-slate-400 hidden sm:block transition-transform ${menuOpen ? 'rotate-180' : ''}`} />
+            </button>
+
+            {menuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-1.5 w-56 card shadow-lg z-30 overflow-hidden"
+              >
+                {/* Identity header */}
+                <div className="px-3.5 py-3 border-b border-slate-100">
+                  <p className="text-xs font-semibold text-slate-900 truncate">{user?.full_name || user?.email}</p>
+                  <p className="text-[11px] text-slate-500 truncate mt-0.5">{user?.email}</p>
+                  <span className="inline-flex items-center mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 capitalize">
+                    {roleLabel[user?.role] || user?.role}
+                  </span>
+                </div>
+
+                <div className="p-1.5">
+                  {profilePath && (
+                    <button
+                      role="menuitem"
+                      onClick={() => { setMenuOpen(false); navigate(profilePath) }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                    >
+                      <User className="w-3.5 h-3.5 text-slate-400" />
+                      {user?.role === 'recruiter' ? 'Recruiter Profile' : 'Profile & CV'}
+                    </button>
+                  )}
+                  {profilePath && (
+                    <button
+                      role="menuitem"
+                      onClick={() => { setMenuOpen(false); navigate(profilePath) }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors"
+                    >
+                      <Settings className="w-3.5 h-3.5 text-slate-400" />
+                      Settings
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-slate-100" />
+                  <button
+                    role="menuitem"
+                    onClick={handleSignOut}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
-      </div>
-    </header>
+      </header>
 
-    {/* Global Quick Search Command Palette */}
-    <CommandPalette
-      isOpen={commandPaletteOpen}
-      onClose={() => setCommandPaletteOpen(false)}
-    />
-  </>
+      {/* Global Quick Search Command Palette */}
+      <CommandPalette
+        isOpen={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+      />
+    </>
   )
 }
