@@ -1,0 +1,93 @@
+sequenceDiagram
+    autonumber
+    %% SmartRecruit - End-to-End CV Ingestion & Processing Pipeline
+
+    actor Candidate as Candidate (User)
+    participant UI as React Frontend (CandidateProfile.jsx)
+    participant API as FastAPI Router (/candidates/me/cv)
+    participant Orchestrator as CVService (Orchestrator)
+    participant Extractor as DocumentExtractionService
+    participant Parser as CVParsingService
+    participant FS as Local Storage (/app/uploads/cvs/)
+    participant Embedder as EmbeddingService (all-MiniLM-L6-v2)
+    participant Qdrant as Qdrant Vector DB (candidates)
+    participant Mongo as MongoDB (candidates_collection)
+    participant Cache as Redis Cache (matching:job:*)
+
+    Candidate->>UI: Selects & uploads CV (PDF / DOCX / TXT / DOC)
+    UI->>API: POST /api/v1/candidates/me/cv (Multipart FormData + JWT)
+    API->>API: Validate JWT & role == 'candidate'
+
+    API->>Orchestrator: process_and_save_candidate_cv(candidate_id, file)
+
+    %% 1. Document Extraction
+    rect rgb(30, 41, 59)
+        Note over Orchestrator, Extractor: Phase 1: Document Text & Metadata Extraction
+        Orchestrator->>Extractor: extract(file)
+        Extractor->>Extractor: Validate file size (max 10MB) & extension
+        alt PDF Document
+            Extractor->>Extractor: Extract text blocks via PyMuPDF (fitz)
+        else DOCX Document
+            Extractor->>Extractor: Extract paragraphs & tables via python-docx
+        else Plain TXT
+            Extractor->>Extractor: Decode via UTF-8 / Latin-1 multi-encoding fallback
+        else Legacy DOC
+            Extractor->>Extractor: Headless LibreOffice conversion to DOCX
+        end
+        Extractor-->>Orchestrator: Return raw_text, page_count, metadata
+    end
+
+    %% 2. Structured Parsing
+    rect rgb(30, 58, 138)
+        Note over Orchestrator, Parser: Phase 2: Bilingual NLP Taxonomy Parsing
+        Orchestrator->>Parser: parse(raw_text, doc_metadata)
+        Parser->>Parser: Detect sections (Summary, Skills, Experience, Education)
+        Parser->>Parser: Match Technical & Soft Skills taxonomy (FR & EN)
+        Parser->>Parser: Extract work experiences & calculate total years
+        Parser->>Parser: Extract degrees, institutions & graduation years
+        Parser->>Parser: Extract contact details (name, email, phone, location)
+        Parser-->>Orchestrator: Return structured candidate dict
+    end
+
+    %% 3. Disk Persistence
+    rect rgb(15, 23, 42)
+        Note over Orchestrator, FS: Phase 3: Original File Preservation
+        Orchestrator->>FS: Save binary file to /app/uploads/cvs/{uuid}_{filename}
+        FS-->>Orchestrator: Stored filepath confirmed
+    end
+
+    %% 4. Vector Embedding
+    rect rgb(88, 28, 135)
+        Note over Orchestrator, Embedder: Phase 4: Dense Vector Representation
+        Orchestrator->>Embedder: generate_cv_embedding(structured_cv_data)
+        Embedder->>Embedder: Synthesize representation text (Summary + Skills + Experience + Education)
+        Embedder->>Embedder: SentenceTransformer('all-MiniLM-L6-v2') inference
+        Embedder->>Embedder: L2 Normalize vector into 384 dimensions
+        Embedder-->>Orchestrator: Return 384-d vector float array
+    end
+
+    %% 5. Vector Database Upsert
+    rect rgb(112, 26, 117)
+        Note over Orchestrator, Qdrant: Phase 5: Vector DB Indexing
+        Orchestrator->>Orchestrator: Generate UUIDv5(NAMESPACE_OID, candidate_id)
+        Orchestrator->>Qdrant: upsert(collection='candidates', points=[PointStruct(id=uuid, vector=384d, payload={candidate_id, skills, experience})])
+        Qdrant-->>Orchestrator: Point upsert ACK
+    end
+
+    %% 6. MongoDB Record Update
+    rect rgb(6, 78, 59)
+        Note over Orchestrator, Mongo: Phase 6: Document Persistence
+        Orchestrator->>Mongo: update_one({_id: ObjectId}, {$set: {skills, experience, education, cv_path, cv_filename, updated_at}})
+        Mongo-->>Orchestrator: Document update ACK
+    end
+
+    %% 7. Redis Cache Invalidation
+    rect rgb(127, 29, 29)
+        Note over Orchestrator, Cache: Phase 7: Cache Synchronization
+        Orchestrator->>Cache: invalidate_matching_cache() (Delete 'matching:job:*')
+        Cache-->>Orchestrator: Stale cache keys evicted
+    end
+
+    Orchestrator-->>API: Processing complete (profile payload + metrics)
+    API-->>UI: HTTP 200 OK (parsed candidate profile, skills badges, experience)
+    UI-->>Candidate: Visual confirmation & Profile Strength update

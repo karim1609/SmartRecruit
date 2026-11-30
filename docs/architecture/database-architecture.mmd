@@ -1,0 +1,124 @@
+erDiagram
+    %% SmartRecruit - Polyglot Database Architecture & Data Relationships
+
+    %% ==========================================
+    %% MONGODB COLLECTIONS (PRIMARY DOCUMENT DB)
+    %% ==========================================
+
+    USERS ||--o| CANDIDATES : "1:1 profile link (user_id)"
+    USERS ||--o| RECRUITERS : "1:1 profile link (user_id)"
+    COMPANIES ||--o{ RECRUITERS : "employs (company_id)"
+    COMPANIES ||--o{ JOB_OFFERS : "publishes (company_id)"
+    RECRUITERS ||--o{ JOB_OFFERS : "creates / manages (created_by)"
+    CANDIDATES ||--o{ APPLICATIONS : "submits (candidate_id)"
+    JOB_OFFERS ||--o{ APPLICATIONS : "receives (job_offer_id)"
+
+    USERS {
+        ObjectId _id PK
+        string email UK "User login identifier"
+        string hashed_password "Argon2 / pwdlib hash"
+        string full_name "Display name"
+        string role "candidate | recruiter | admin"
+        boolean is_active "Account status"
+        boolean is_verified "Email verification state"
+        string verification_code "6-digit OTP code"
+        datetime verification_expires_at "15-minute OTP expiry"
+        datetime created_at
+    }
+
+    CANDIDATES {
+        ObjectId _id PK
+        ObjectId user_id FK "References USERS._id"
+        string phone
+        string location "City / Country / Remote"
+        string title "Current or target headline"
+        string summary "Extracted professional bio"
+        list skills "Extracted technical & soft skills"
+        list experience "Embedded array of Experience objects"
+        list education "Embedded array of Education objects"
+        float total_experience "Calculated total years"
+        string cv_filename "Original document name"
+        string cv_path "Filesystem path in /app/uploads/cvs/"
+        datetime updated_at
+    }
+
+    RECRUITERS {
+        ObjectId _id PK
+        ObjectId user_id FK "References USERS._id"
+        ObjectId company_id FK "References COMPANIES._id"
+        string full_name
+        string phone
+        string job_title "e.g. Senior Talent Lead"
+    }
+
+    COMPANIES {
+        ObjectId _id PK
+        string name "Company legal or trade name"
+        string description
+        string industry "e.g. Software, Fintech, AI"
+        string website
+        string location "HQ city & country"
+        int size "Employee count range"
+    }
+
+    JOB_OFFERS {
+        ObjectId _id PK
+        ObjectId company_id FK "References COMPANIES._id"
+        ObjectId created_by FK "References USERS._id (Recruiter)"
+        string title "Position title"
+        string description "Full job description & responsibilities"
+        list required_skills "Mandatory skills list"
+        int min_experience "Required experience in years"
+        string location "Job location or 'Remote'"
+        string status "open | closed | draft"
+        datetime created_at
+    }
+
+    APPLICATIONS {
+        ObjectId _id PK
+        ObjectId candidate_id FK "References CANDIDATES._id"
+        ObjectId job_offer_id FK "References JOB_OFFERS._id"
+        string status "pending | reviewing | accepted | rejected"
+        string cover_letter "Optional applicant notes"
+        string cv_path "Snapshot path at apply time"
+        datetime applied_at
+        datetime updated_at
+    }
+
+    %% ==========================================
+    %% QDRANT VECTOR COLLECTION (SEMANTIC SEARCH)
+    %% ==========================================
+
+    QDRANT_CANDIDATES {
+        UUID point_id PK "UUIDv5 derived from MongoDB Candidate._id"
+        vector_384d embedding "Normalized dense vector from all-MiniLM-L6-v2"
+        string candidate_id "Payload: MongoDB ObjectId string"
+        list skills "Payload: Parsed candidate skills"
+        float total_experience "Payload: Total experience years"
+        datetime indexed_at "Payload: Timestamp of vector upsert"
+    }
+
+    %% ==========================================
+    %% REDIS IN-MEMORY CACHE (HIGH-SPEED LAYER)
+    %% ==========================================
+
+    REDIS_CACHE {
+        string key PK "matching:job:{job_id}:top:{k}"
+        string json_value "Serialized list of Top-K candidate matches"
+        int ttl "3600 seconds (1 hour auto-expiration)"
+        string pattern "Evicted via matching:job:* on CV/job mutation"
+    }
+
+    %% ==========================================
+    %% NEO4J GRAPH DB [PLANNED ROADMAP]
+    %% ==========================================
+
+    NEO4J_GRAPH {
+        node Candidate "(:Candidate {id, name})"
+        node Recruiter "(:Recruiter {id, name})"
+        node Company "(:Company {name, industry})"
+        node Skill "(:Skill {name, category})"
+        rel WORKED_AT "Candidate -[:WORKED_AT]-> Company"
+        rel HAS_SKILL "Candidate -[:HAS_SKILL]-> Skill"
+        rel CONNECTED "Candidate -[:REFERRED_BY]-> Recruiter"
+    }

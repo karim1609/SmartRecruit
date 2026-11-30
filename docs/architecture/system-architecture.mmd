@@ -1,0 +1,106 @@
+graph TD
+    %% SmartRecruit - High-Level System Architecture
+    %% Styling and Classes
+    classDef userClass fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef clientClass fill:#0f172a,stroke:#818cf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef apiClass fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef serviceClass fill:#1e1b4b,stroke:#a855f7,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef dbClass fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef cacheClass fill:#7f1d1d,stroke:#f87171,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef vectorClass fill:#701a75,stroke:#f472b6,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef plannedClass fill:#292524,stroke:#a8a29e,stroke-width:2px,stroke-dasharray: 5 5,color:#d6d3d1,rx:8px,ry:8px;
+    classDef infraClass fill:#111827,stroke:#64748b,stroke-width:1px,color:#94a3b8,rx:8px,ry:8px;
+
+    %% 1. USER LAYER
+    subgraph USER_LAYER["1. User & Client Actor Layer"]
+        CandidateUser["Candidate<br/>(Job Seeker / Applicant)"]:::userClass
+        RecruiterUser["Recruiter<br/>(HR / Talent Acquisition)"]:::userClass
+        AdminUser["System Administrator<br/>(Platform & Health Ops)"]:::userClass
+    end
+
+    %% 2. PRESENTATION LAYER
+    subgraph PRESENTATION_LAYER["2. Presentation Layer (React 18 + Vite SPA)"]
+        direction TB
+        CandidateUI["Candidate Portal<br/>• Profile & CV Management<br/>• Job Exploration & 1-Click Apply<br/>• Real-time Application Tracking"]:::clientClass
+        RecruiterUI["Recruiter Portal<br/>• Job Offer Lifecycle CRUD<br/>• AI Semantic Candidate Matcher<br/>• Applicant Funnel Pipeline & CV Download"]:::clientClass
+        AdminUI["Admin Console<br/>• Infrastructure Health (DBs/VDB/Cache)<br/>• User & Role Management<br/>• System Performance Metrics"]:::clientClass
+        AuthUI["Auth Gateway Interface<br/>• JWT Bearer Token Handling<br/>• Email Verification Flow (6-digit)<br/>• Role Guarded Routing"]:::clientClass
+    end
+
+    %% 3. APPLICATION & API LAYER
+    subgraph API_LAYER["3. Application Layer (FastAPI Backend)"]
+        direction TB
+        APIGateway["FastAPI HTTP Router & Middleware<br/>• Uvicorn ASGI Server (:8000)<br/>• CORS & Security Middleware<br/>• OAuth2 Password Bearer & JWT Decode"]:::apiClass
+
+        subgraph ROUTERS["API Endpoint Controllers"]
+            AuthRouter["/api/v1/auth<br/>Register, Login, Verify, Refresh"]:::apiClass
+            CandidateRouter["/api/v1/candidates<br/>Profile, CV Upload, CV Download"]:::apiClass
+            JobRouter["/api/v1/job-offers<br/>Job Offer CRUD, Filters"]:::apiClass
+            MatchingRouter["/api/v1/matching<br/>/job/{id} Semantic Match & Recalculate"]:::apiClass
+            AppRouter["/api/v1/applications<br/>Application Submission & Status Workflow"]:::apiClass
+            DashboardRouter["/api/v1/dashboard<br/>Aggregated Role Analytics & KPIs"]:::apiClass
+        end
+
+        subgraph SERVICES["Business Logic & AI Processing Services"]
+            CVOrchestrator["CVService (Orchestrator)<br/>Coordinates pipeline, persistence & sync"]:::serviceClass
+            DocumentExtraction["DocumentExtractionService<br/>PyMuPDF (PDF), python-docx (DOCX), TXT"]:::serviceClass
+            CVParsing["CVParsingService<br/>Bilingual regex, Skills taxonomy, Experience/Edu"]:::serviceClass
+            EmbeddingSvc["EmbeddingService<br/>Sentence-Transformers (all-MiniLM-L6-v2, 384-d)"]:::serviceClass
+            MatchingSvc["MatchingService<br/>Multi-criteria hybrid scoring engine (50/30/20)"]:::serviceClass
+            CacheSvc["CacheService<br/>Redis JSON serialization, TTL & invalidation"]:::serviceClass
+            VerificationSvc["VerificationService & EmailService<br/>6-digit code generator & SMTP/Mailpit dispatch"]:::serviceClass
+        end
+    end
+
+    %% 4. DATA & PERSISTENCE LAYER
+    subgraph DATA_LAYER["4. Data & Persistence Layer"]
+        MongoDB[("MongoDB 8.0 (Primary DB)<br/>• users, candidates, recruiters<br/>• companies, job_offers, applications")]:::dbClass
+        QdrantDB[("Qdrant Vector DB 1.15.3<br/>• Collection: 'candidates'<br/>• 384-d Cosine Metric<br/>• Point ID: UUIDv5 (MongoDB ObjectId)")]:::vectorClass
+        RedisCache[("Redis 7.0 In-Memory Cache<br/>• Key: matching:job:{id}:top:{k}<br/>• Default TTL: 3600 seconds<br/>• Fast In-Memory Serialization")]:::cacheClass
+        Neo4jDB[("Neo4j 5 Graph DB [Planned]<br/>• Candidate-Recruiter Graph<br/>• Skill Ontology & Referral Networks")]:::plannedClass
+        LocalFS[("Persistent File Storage<br/>• /app/uploads/cvs/<br/>• Native PDF/DOCX files")]:::infraClass
+        Mailpit[("Mailpit SMTP Testing<br/>• Ports 1025 (SMTP) / 8025 (Web UI)")]:::infraClass
+    end
+
+    %% 5. INFRASTRUCTURE LAYER
+    subgraph INFRA_LAYER["5. Infrastructure Layer (Docker Compose)"]
+        DockerBridge["Docker Isolated Network: 'smartrecruit-network' (Bridge Driver)"]:::infraClass
+    end
+
+    %% Connections
+    CandidateUser -->|Interacts with| CandidateUI
+    CandidateUser -->|Authenticates via| AuthUI
+    RecruiterUser -->|Manages hiring via| RecruiterUI
+    RecruiterUser -->|Authenticates via| AuthUI
+    AdminUser -->|Monitors system via| AdminUI
+
+    CandidateUI -->|REST / JSON (Axios)| APIGateway
+    RecruiterUI -->|REST / JSON (Axios)| APIGateway
+    AdminUI -->|REST / JSON (Axios)| APIGateway
+    AuthUI -->|Auth Requests| APIGateway
+
+    APIGateway --> ROUTERS
+
+    AuthRouter --> VerificationSvc
+    CandidateRouter --> CVOrchestrator
+    JobRouter --> MongoDB
+    MatchingRouter --> MatchingSvc
+    AppRouter --> MongoDB
+    DashboardRouter --> MongoDB
+
+    CVOrchestrator --> DocumentExtraction
+    DocumentExtraction --> CVParsing
+    CVOrchestrator --> EmbeddingSvc
+    CVOrchestrator --> MongoDB
+    CVOrchestrator --> QdrantDB
+    CVOrchestrator --> LocalFS
+    CVOrchestrator --> CacheSvc
+
+    MatchingSvc --> CacheSvc
+    CacheSvc <-->|Cache Hit / Miss| RedisCache
+    MatchingSvc --> EmbeddingSvc
+    MatchingSvc -->|Vector Search Query| QdrantDB
+    MatchingSvc -->|Hydrate Profiles| MongoDB
+
+    VerificationSvc --> Mailpit
+    VerificationSvc --> MongoDB

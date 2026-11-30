@@ -50,6 +50,8 @@
 
 SmartRecruit is built on a decoupled, microservices-oriented architecture orchestrated via Docker Compose:
 
+> 📘 **Dedicated Architecture Portal & Interactive Presentation**: Explore the complete [Architecture Engineering Report](docs/architecture/architecture-report.md), standalone [Interactive HTML Architecture Presentation](docs/architecture/index.html), and [Mermaid Blueprint Directory](docs/architecture/README.md).
+
 ```mermaid
 flowchart TD
     Client["Client Browser\n(Desktop & Mobile)"] -->|Port 3000| Nginx["Nginx Reverse Proxy\n(React SPA + Static Cache)"]

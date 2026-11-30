@@ -1,0 +1,82 @@
+sequenceDiagram
+    autonumber
+    %% SmartRecruit - Authentication & Role-Based Authorization Lifecycle
+
+    actor User as User (Candidate / Recruiter)
+    participant UI as React Frontend (AuthContext)
+    participant AuthRouter as FastAPI /auth Router
+    participant Sec as Security Engine (pwdlib & PyJWT)
+    participant Mongo as MongoDB (users_collection)
+    participant SMTP as Email Service (Mailpit / SMTP)
+    participant ProtectedRouter as Protected API Endpoints (/matching, /candidates)
+
+    %% 1. REGISTRATION PHASE
+    rect rgb(30, 41, 59)
+        Note over User, SMTP: 1. Registration & Verification Code Dispatch
+        User->>UI: Fills Registration Form (email, password, role, name)
+        UI->>AuthRouter: POST /api/v1/auth/register
+        AuthRouter->>AuthRouter: Validate email format & password complexity (>= 8 chars)
+        AuthRouter->>Mongo: Check if email already registered
+        AuthRouter->>Sec: hash_password(password) using Argon2 / pwdlib
+        Sec-->>AuthRouter: Securely hashed password string
+        AuthRouter->>AuthRouter: Generate 6-digit numeric OTP & 15-min expiry timestamp
+        AuthRouter->>Mongo: Insert User {email, hashed_password, role, is_verified: false, otp}
+        AuthRouter->>Mongo: Initialize empty Candidate or Recruiter profile record
+        AuthRouter->>SMTP: send_verification_email(email, code) via Jinja2 template
+        SMTP-->>User: Verification code delivered to inbox
+        AuthRouter-->>UI: HTTP 201 Created ("Verification code sent")
+    end
+
+    %% 2. VERIFICATION PHASE
+    rect rgb(30, 58, 138)
+        Note over User, Mongo: 2. OTP Code Verification
+        User->>UI: Enters 6-digit code
+        UI->>AuthRouter: POST /api/v1/auth/verify (email, code)
+        AuthRouter->>Mongo: Find user by email
+        AuthRouter->>AuthRouter: Verify code matches & current_time <= expiry
+        AuthRouter->>Mongo: Update user: {$set: {is_verified: true}, $unset: {verification_code: ""}}
+        AuthRouter-->>UI: HTTP 200 OK ("Email verified successfully")
+    end
+
+    %% 3. LOGIN & TOKEN ISSUANCE
+    rect rgb(88, 28, 135)
+        Note over User, UI: 3. Authentication & JWT Token Issuance
+        User->>UI: Submits Login credentials (email, password)
+        UI->>AuthRouter: POST /api/v1/auth/login
+        AuthRouter->>Mongo: Query user by email
+        AuthRouter->>Sec: verify_password(plain_password, stored_hash)
+        alt Password Invalid
+            AuthRouter-->>UI: HTTP 401 Unauthorized ("Invalid credentials")
+        else User Unverified
+            AuthRouter-->>UI: HTTP 400 Bad Request ("Please verify your email")
+        else Credentials Valid
+            AuthRouter->>Sec: create_access_token(user_id)
+            Sec->>Sec: Generate JWT: payload={sub: user_id, exp: now + 60m}, Algorithm=HS256
+            Sec-->>AuthRouter: Signed JWT Token String
+            AuthRouter-->>UI: HTTP 200 OK {access_token, token_type: "bearer", user: {id, email, role, full_name}}
+            UI->>UI: Save token in localStorage & update AuthContext
+        end
+    end
+
+    %% 4. PROTECTED API ACCESS & RBAC
+    rect rgb(6, 78, 59)
+        Note over UI, ProtectedRouter: 4. Role-Based Guarded Request Execution
+        UI->>ProtectedRouter: GET /api/v1/matching/job/{id} (Headers: Authorization: Bearer <token>)
+        ProtectedRouter->>Sec: decode_access_token(token)
+        Sec->>Sec: Verify signature with SECRET_KEY & check expiration
+        Sec-->>ProtectedRouter: Payload: {sub: user_id, exp: timestamp}
+        ProtectedRouter->>Mongo: Query users_collection by ObjectId(user_id)
+        alt Token Expired or Tampered
+            ProtectedRouter-->>UI: HTTP 401 Unauthorized ("Invalid or expired token")
+        else User Inactive
+            ProtectedRouter-->>UI: HTTP 401 Unauthorized ("Account deactivated")
+        else Token Valid
+            ProtectedRouter->>ProtectedRouter: require_role("recruiter", "admin")
+            alt Role Mismatch (e.g. Candidate tries to access Recruiter Matching)
+                ProtectedRouter-->>UI: HTTP 403 Forbidden ("Insufficient permissions")
+            else Role Authorized
+                ProtectedRouter->>ProtectedRouter: Execute business logic & return payload
+                ProtectedRouter-->>UI: HTTP 200 OK (Protected Data)
+            end
+        end
+    end

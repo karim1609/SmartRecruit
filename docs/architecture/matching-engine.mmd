@@ -1,0 +1,90 @@
+graph TD
+    %% SmartRecruit - Intelligent Semantic Matching Engine & Multi-Criteria Ranking
+
+    classDef clientClass fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef routerClass fill:#1e293b,stroke:#818cf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef cacheClass fill:#7f1d1d,stroke:#f87171,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef aiClass fill:#581c87,stroke:#c084fc,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef vectorClass fill:#701a75,stroke:#f472b6,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef dbClass fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef scoringClass fill:#1e1b4b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef outputClass fill:#0f172a,stroke:#4ade80,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+
+    %% Client & API Entry
+    Recruiter["Recruiter / Talent Lead"]:::clientClass
+    MatchRequest["GET /api/v1/matching/job/{job_id}<br/>Query: top_k=5, refresh=false"]:::routerClass
+    AuthCheck{"Authorization Guard<br/>Role == recruiter/admin?<br/>Owner or Company Member?"}:::routerClass
+
+    %% Cache Check
+    CacheLookup{"Redis Cache Check<br/>Key: matching:job:{id}:top:{k}"}:::cacheClass
+    CacheHit["Cache HIT<br/>Return deserialized JSON<br/>Latency < 5ms"]:::cacheClass
+    CacheMiss["Cache MISS or refresh=true<br/>Invoke Matching Engine"]:::cacheClass
+
+    %% Embedding Generation
+    subgraph EMBEDDING_PHASE["1. Vectorization Phase"]
+        JobHydration["Fetch Job Offer Data<br/>Title, Description, Skills, Experience, Location"]:::dbClass
+        JobSynthesis["Synthesize Job Text Payload<br/>Title + Required Skills + Full Description"]:::aiClass
+        SentenceTransformer["Sentence-Transformers<br/>Model: 'all-MiniLM-L6-v2'<br/>Inference -> 384-d Dense Vector"]:::aiClass
+    end
+
+    %% Vector Similarity Search
+    subgraph VECTOR_PHASE["2. Semantic Vector Retrieval"]
+        QdrantSearch["Qdrant Vector Database<br/>Collection: 'candidates'<br/>Metric: Cosine Similarity<br/>Retrieve Top 20 Candidates"]:::vectorClass
+        FallbackCheck{"Qdrant Available &<br/>Points Returned?"}:::vectorClass
+        FallbackDB["Fallback MongoDB Matching<br/>Direct skill match on candidates collection"]:::dbClass
+    end
+
+    %% Multi-Criteria Scoring & Hydration
+    subgraph SCORING_PHASE["3. Multi-Criteria Scoring & Profile Hydration"]
+        HydrateMongo["Hydrate Candidate Data<br/>Query MongoDB for Candidate + User Records<br/>Extract names, emails, full profiles"]:::dbClass
+        
+        subgraph FORMULA["Mathematical Ranking Formula"]
+            direction TB
+            SemScore["Semantic Score (S_sem)<br/>Cosine similarity normalized to [0, 1]<br/>Weight: 50% (w_sem = 0.50)"]:::scoringClass
+            SkillScore["Skills Match Score (S_skill)<br/>Jaccard overlap: |CandSkills ∩ ReqSkills| / |ReqSkills|<br/>Weight: 30% (w_skill = 0.30)"]:::scoringClass
+            ExpScore["Experience Score (S_exp)<br/>Ratio: min(1.0, CandYears / ReqYears)<br/>Weight: 20% (w_exp = 0.20)"]:::scoringClass
+            CompositeFormula["Composite Score = (0.50 * S_sem) + (0.30 * S_skill) + (0.20 * S_exp)"]:::scoringClass
+        end
+
+        EligibilityGate["Eligibility Rules Evaluation<br/>• cand_experience >= min_experience<br/>• matched_skills count >= 1<br/>• location / remote compatibility check"]:::scoringClass
+    end
+
+    %% Ranking, Caching & Response
+    subgraph OUTPUT_PHASE["4. Selection & Response"]
+        RankSort["Rank & Sort Candidates<br/>1. is_eligible DESC<br/>2. overall_score DESC<br/>Slice top_k (Top 5)"]:::outputClass
+        RedisStore["Redis Cache Store<br/>SETEX key 3600 (1 Hour TTL)<br/>Serialized JSON payload"]:::cacheClass
+        ClientResponse["Render Matching Dashboard<br/>• Candidate Names, Emails, Avatars<br/>• Overall Score & Individual Progress Bars<br/>• Matched vs Missing Skill Badges<br/>• Direct CV PDF Download Button"]:::clientClass
+    end
+
+    %% Workflow Connections
+    Recruiter -->|Clicks 'Find Matches'| MatchRequest
+    MatchRequest --> AuthCheck
+    AuthCheck -->|Authorized| CacheLookup
+    AuthCheck -->|Unauthorized| Denied["403 Forbidden"]
+
+    CacheLookup -->|Hit| CacheHit
+    CacheLookup -->|Miss| CacheMiss
+    CacheHit --> ClientResponse
+
+    CacheMiss --> JobHydration
+    JobHydration --> JobSynthesis
+    JobSynthesis --> SentenceTransformer
+    SentenceTransformer --> QdrantSearch
+
+    QdrantSearch --> FallbackCheck
+    FallbackCheck -->|Success| HydrateMongo
+    FallbackCheck -->|Fails/Empty| FallbackDB
+    FallbackDB --> HydrateMongo
+
+    HydrateMongo --> SemScore
+    HydrateMongo --> SkillScore
+    HydrateMongo --> ExpScore
+
+    SemScore --> CompositeFormula
+    SkillScore --> CompositeFormula
+    ExpScore --> CompositeFormula
+
+    CompositeFormula --> EligibilityGate
+    EligibilityGate --> RankSort
+    RankSort --> RedisStore
+    RedisStore --> ClientResponse

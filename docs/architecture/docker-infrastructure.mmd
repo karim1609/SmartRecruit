@@ -1,0 +1,80 @@
+graph TB
+    %% SmartRecruit - Docker Compose Multi-Container Infrastructure Topology
+
+    classDef hostClass fill:#020617,stroke:#64748b,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef appClass fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef dataClass fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef cacheClass fill:#7f1d1d,stroke:#f87171,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef vectorClass fill:#701a75,stroke:#f472b6,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef plannedClass fill:#1c1917,stroke:#fbbf24,stroke-width:2px,stroke-dasharray: 5 5,color:#fef3c7,rx:8px,ry:8px;
+    classDef mailClass fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef volClass fill:#1e293b,stroke:#94a3b8,stroke-width:1px,stroke-dasharray: 3 3,color:#cbd5e1,rx:6px,ry:6px;
+
+    %% Host Environment
+    subgraph HOST["Host Machine (Browser / Developer Workstation)"]
+        BrowserClient["Web Browser<br/>• http://localhost:3000 (React App)<br/>• http://localhost:8000/docs (Swagger UI)<br/>• http://localhost:8025 (Mailpit Web UI)<br/>• http://localhost:6333/dashboard (Qdrant UI)"]:::hostClass
+    end
+
+    %% Docker Bridge Network
+    subgraph DOCKER_COMPOSE["Docker Compose Engine — Network: smartrecruit-network (Bridge)"]
+
+        subgraph FRONTEND_SRV["Frontend Container: smartrecruit-frontend"]
+            FrontendCont["smartrecruit-frontend<br/>Base: nginx:alpine<br/>Build: ./frontend/Dockerfile<br/>Internal: port 80<br/>Public Bind: 0.0.0.0:3000 -> 80"]:::appClass
+        end
+
+        subgraph BACKEND_SRV["Backend Container: smartrecruit-backend"]
+            BackendCont["smartrecruit-backend<br/>Base: python:3.11-slim<br/>Build: ./backend/Dockerfile<br/>ASGI: Uvicorn (:8000)<br/>Public Bind: 0.0.0.0:8000 -> 8000"]:::appClass
+        end
+
+        subgraph MONGODB_SRV["Database: smartrecruit-mongodb"]
+            MongoCont["smartrecruit-mongodb<br/>Image: mongo:8<br/>Auth: admin / smart_recruit<br/>Internal: mongodb:27017<br/>(No external host port exposed)"]:::dataClass
+        end
+
+        subgraph REDIS_SRV["Cache: smartrecruit-redis"]
+            RedisCont["smartrecruit-redis<br/>Image: redis:7-alpine<br/>Command: --appendonly yes --requirepass<br/>Internal: redis:6379<br/>(No external host port exposed)"]:::cacheClass
+        end
+
+        subgraph QDRANT_SRV["Vector Engine: smartrecruit-qdrant"]
+            QdrantCont["smartrecruit-qdrant<br/>Image: qdrant/qdrant:v1.15.3<br/>Storage: 384-d Cosine Metric<br/>Internal: qdrant:6333<br/>Public Bind: 0.0.0.0:6333 -> 6333"]:::vectorClass
+        end
+
+        subgraph NEO4J_SRV["Graph DB: smartrecruit-neo4j [Planned]"]
+            Neo4jCont["smartrecruit-neo4j<br/>Image: neo4j:5-community<br/>Auth: neo4j/${PASSWORD}<br/>Internal: neo4j:7687 / 7474<br/>Public Bind: 7474:7474 & 7687:7687"]:::plannedClass
+        end
+
+        subgraph MAILPIT_SRV["Mail Mock: smartrecruit-mailpit"]
+            MailpitCont["smartrecruit-mailpit<br/>Image: axllent/mailpit:latest<br/>Internal: mailpit:1025 (SMTP)<br/>Public Bind: 1025:1025 & 8025:8025"]:::mailClass
+        end
+
+    end
+
+    %% Named Volumes
+    subgraph VOLUMES["Persistent Docker Volumes (Host Disk Persistence)"]
+        VolUploads[("uploads-data<br/>Mount: /app/uploads")]:::volClass
+        VolMongo[("mongo-data<br/>Mount: /data/db")]:::volClass
+        VolRedis[("redis-data<br/>Mount: /data")]:::volClass
+        VolQdrant[("qdrant-data<br/>Mount: /qdrant/storage")]:::volClass
+        VolNeo4j[("neo4j-data<br/>Mount: /data")]:::volClass
+    end
+
+    %% Volume Mappings
+    BackendCont --- VolUploads
+    MongoCont --- VolMongo
+    RedisCont --- VolRedis
+    QdrantCont --- VolQdrant
+    Neo4jCont --- VolNeo4j
+
+    %% Host Ingress
+    BrowserClient -->|Port 3000 (HTTP)| FrontendCont
+    BrowserClient -->|Port 8000 (HTTP API)| BackendCont
+    BrowserClient -->|Port 8025 (Mail UI)| MailpitCont
+    BrowserClient -->|Port 6333 (REST/Dashboard)| QdrantCont
+    BrowserClient -.->|Port 7474 (Browser GUI)| Neo4jCont
+
+    %% Internal Container Communication
+    FrontendCont -->|Reverse Proxy / Axios API Calls| BackendCont
+    BackendCont -->|URI: mongodb://mongodb:27017/smart_recruit| MongoCont
+    BackendCont -->|URL: redis://:pass@redis:6379/0| RedisCont
+    BackendCont -->|URL: http://qdrant:6333| QdrantCont
+    BackendCont -.->|URI: bolt://neo4j:7687 (Driver Ready)| Neo4jCont
+    BackendCont -->|SMTP: mailpit:1025| MailpitCont

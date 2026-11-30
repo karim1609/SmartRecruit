@@ -1,0 +1,1552 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SmartRecruit — Enterprise System Architecture & Engineering Blueprint</title>
+  <meta name="description" content="Comprehensive interactive system architecture, neural matching pipeline, polyglot databases, and infrastructure specification for SmartRecruit.">
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <!-- Mermaid.js -->
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
+  <style>
+    :root {
+      --bg-dark: #090d16;
+      --bg-card: #0f172a;
+      --bg-card-hover: #1e293b;
+      --bg-elevated: #151f38;
+      --border: #1e293b;
+      --border-accent: #334155;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --accent-cyan: #38bdf8;
+      --accent-blue: #3b82f6;
+      --accent-indigo: #6366f1;
+      --accent-violet: #a855f7;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      line-height: 1.6;
+      overflow-x: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--bg-dark);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+
+    /* Header Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(9, 13, 22, 0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 0.75rem 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      text-decoration: none;
+      color: var(--text-main);
+    }
+
+    .brand-logo {
+      width: 34px;
+      height: 34px;
+      background: linear-gradient(135deg, var(--accent-blue), var(--accent-violet));
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 1.1rem;
+      color: white;
+      box-shadow: 0 0 15px rgba(99, 102, 241, 0.4);
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 1.15rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-badge {
+      background: rgba(56, 189, 248, 0.1);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 0.15rem 0.5rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .nav-tabs {
+      display: flex;
+      gap: 0.5rem;
+      overflow-x: auto;
+      padding: 0.25rem 0;
+    }
+
+    .nav-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      padding: 0.45rem 0.9rem;
+      border-radius: 6px;
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .nav-tab:hover {
+      color: var(--text-main);
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .nav-tab.active {
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.08);
+      border-color: rgba(56, 189, 248, 0.3);
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 3.5rem 2rem 2.5rem;
+      max-width: 1300px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .hero-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: rgba(99, 102, 241, 0.1);
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      padding: 0.3rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #a5b4fc;
+      margin-bottom: 1.25rem;
+    }
+
+    .hero-eyebrow span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #34d399;
+      box-shadow: 0 0 8px #34d399;
+    }
+
+    .hero h1 {
+      font-size: 2.75rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 1rem;
+      background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 50%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero p {
+      color: var(--text-muted);
+      font-size: 1.125rem;
+      max-width: 850px;
+      margin-bottom: 2rem;
+    }
+
+    /* Metric Badges */
+    .metrics-bar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1rem;
+      margin-bottom: 2.5rem;
+    }
+
+    .metric-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+
+    .metric-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-accent);
+    }
+
+    .metric-label {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.35rem;
+    }
+
+    .metric-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      color: var(--text-main);
+      display: flex;
+      align-items: baseline;
+      gap: 0.35rem;
+    }
+
+    .metric-value small {
+      font-size: 0.85rem;
+      color: var(--accent-cyan);
+      font-weight: 500;
+    }
+
+    /* Main Content Container */
+    main {
+      flex: 1;
+      max-width: 1300px;
+      margin: 0 auto;
+      padding: 0 2rem 4rem;
+      width: 100%;
+    }
+
+    .tab-content {
+      display: none;
+    }
+
+    .tab-content.active {
+      display: block;
+      animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Section Styling */
+    .section-header {
+      margin-bottom: 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .section-title {
+      font-size: 1.75rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text-main);
+    }
+
+    .section-desc {
+      color: var(--text-muted);
+      font-size: 0.95rem;
+      margin-top: 0.25rem;
+    }
+
+    /* Diagram Container */
+    .diagram-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 2rem;
+      margin-bottom: 2rem;
+      position: relative;
+      overflow-x: auto;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .diagram-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .diagram-badge {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.6rem;
+      background: rgba(56, 189, 248, 0.08);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.2);
+      border-radius: 4px;
+      font-family: var(--font-mono);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      font-family: var(--font-sans);
+      transition: all 0.2s;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: var(--border-accent);
+    }
+
+    /* Cards Grid */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 2rem;
+    }
+
+    .info-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.5rem;
+      transition: border-color 0.2s ease;
+    }
+
+    .info-card:hover {
+      border-color: var(--border-accent);
+    }
+
+    .info-card-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+
+    .card-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.1rem;
+      flex-shrink: 0;
+    }
+
+    .icon-cyan { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }
+    .icon-indigo { background: rgba(99, 102, 241, 0.15); color: #818cf8; }
+    .icon-purple { background: rgba(168, 85, 247, 0.15); color: #c084fc; }
+    .icon-emerald { background: rgba(16, 185, 129, 0.15); color: #34d399; }
+    .icon-rose { background: rgba(244, 63, 94, 0.15); color: #fb7185; }
+    .icon-amber { background: rgba(245, 158, 11, 0.15); color: #fbbf24; }
+
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .card-subtitle {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+    }
+
+    .feature-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .feature-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.5rem;
+    }
+
+    .feature-list li::before {
+      content: "•";
+      color: var(--accent-cyan);
+      font-size: 1.2rem;
+      line-height: 1;
+    }
+
+    /* Code & Mono blocks */
+    code, pre {
+      font-family: var(--font-mono);
+    }
+
+    code {
+      background: rgba(255, 255, 255, 0.06);
+      padding: 0.15rem 0.4rem;
+      border-radius: 4px;
+      font-size: 0.85em;
+      color: #e2e8f0;
+    }
+
+    .code-block {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.25rem;
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      overflow-x: auto;
+      margin: 1rem 0;
+      line-height: 1.5;
+    }
+
+    /* Interactive Calculator */
+    .calculator-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 2rem;
+      margin-bottom: 2rem;
+    }
+
+    .calc-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .calc-control {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .calc-control label {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-main);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .calc-control input[type="range"] {
+      accent-color: var(--accent-cyan);
+      cursor: pointer;
+    }
+
+    .calc-result-box {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1.5rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .calc-score {
+      font-size: 2.25rem;
+      font-weight: 800;
+      color: var(--accent-emerald);
+      font-family: var(--font-mono);
+    }
+
+    /* Table styling */
+    .table-container {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+      margin-bottom: 2rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.9rem;
+    }
+
+    th {
+      background: rgba(255, 255, 255, 0.02);
+      border-bottom: 1px solid var(--border);
+      padding: 0.85rem 1.25rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-dim);
+    }
+
+    td {
+      padding: 0.85rem 1.25rem;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      color: var(--text-muted);
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--text-main);
+    }
+
+    .badge-status {
+      padding: 0.2rem 0.5rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .badge-implemented {
+      background: rgba(16, 185, 129, 0.1);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.25);
+    }
+
+    .badge-planned {
+      background: rgba(245, 158, 11, 0.1);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.25);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 2rem;
+      text-align: center;
+      color: var(--text-dim);
+      font-size: 0.85rem;
+      margin-top: auto;
+    }
+
+    footer a {
+      color: var(--accent-cyan);
+      text-decoration: none;
+    }
+
+    @media (max-width: 768px) {
+      header { padding: 0.75rem 1rem; }
+      .hero { padding: 2rem 1rem 1.5rem; }
+      .hero h1 { font-size: 2rem; }
+      main { padding: 0 1rem 3rem; }
+      .grid-2, .grid-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Navigation Header -->
+  <header>
+    <a href="#" class="brand">
+      <div class="brand-logo">SR</div>
+      <div>
+        <div class="brand-title">SmartRecruit</div>
+        <div style="font-size: 0.7rem; color: var(--text-dim);">Enterprise System Architecture</div>
+      </div>
+      <span class="brand-badge">v1.0 Production</span>
+    </a>
+
+    <div class="nav-tabs" id="navTabs">
+      <button class="nav-tab active" data-tab="tab-overview">1. System Overview</button>
+      <button class="nav-tab" data-tab="tab-cv">2. CV Pipeline</button>
+      <button class="nav-tab" data-tab="tab-matching">3. AI Matching Engine</button>
+      <button class="nav-tab" data-tab="tab-database">4. Polyglot Databases</button>
+      <button class="nav-tab" data-tab="tab-auth">5. Auth & RBAC</button>
+      <button class="nav-tab" data-tab="tab-docker">6. Docker Topology</button>
+      <button class="nav-tab" data-tab="tab-matrix">7. Roadmap Matrix</button>
+    </div>
+  </header>
+
+  <!-- Hero Section -->
+  <div class="hero">
+    <div class="hero-eyebrow">
+      <span></span> Polyglot Vector Architecture &amp; Hybrid Neural ATS
+    </div>
+    <h1>Intelligent Semantic Recruitment Platform</h1>
+    <p>
+      High-performance technical representation of the SmartRecruit architecture: 
+      multi-format document extraction, deterministic bilingual taxonomy parsing, 384-dimensional dense vector embeddings, sub-millisecond Qdrant ANN search, and sub-5ms Redis caching.
+    </p>
+
+    <!-- Key Architectural Metrics -->
+    <div class="metrics-bar">
+      <div class="metric-card">
+        <div class="metric-label">Embedding Model</div>
+        <div class="metric-value">all-MiniLM-L6-v2</div>
+        <div style="font-size: 0.8rem; color: var(--text-dim); margin-top: 0.25rem;">384-d Dense L2-Normalized Vectors</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Matching Multi-Criteria</div>
+        <div class="metric-value">50 / 30 / 20 <small>Ratio</small></div>
+        <div style="font-size: 0.8rem; color: var(--text-dim); margin-top: 0.25rem;">Semantic (50%) + Skills (30%) + Exp (20%)</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Cache Latency</div>
+        <div class="metric-value">&lt; 4 <small>ms</small></div>
+        <div style="font-size: 0.8rem; color: var(--text-dim); margin-top: 0.25rem;">Redis 7.0 In-Memory Key-Value Store</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Docker Microservices</div>
+        <div class="metric-value">7 <small>Containers</small></div>
+        <div style="font-size: 0.8rem; color: var(--text-dim); margin-top: 0.25rem;">Isolated Bridge Network (smartrecruit-network)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Tabs Content -->
+  <main>
+
+    <!-- ========================================== -->
+    <!-- TAB 1: SYSTEM OVERVIEW                     -->
+    <!-- ========================================== -->
+    <div class="tab-content active" id="tab-overview">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">High-Level System Architecture</h2>
+          <p class="section-desc">Five-layer architectural blueprint from presentation clients down to persistent Docker volumes.</p>
+        </div>
+        <div class="diagram-badge">system-architecture.mmd</div>
+      </div>
+
+      <div class="diagram-panel">
+        <div class="mermaid">
+graph TD
+    classDef userClass fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef clientClass fill:#0f172a,stroke:#818cf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef apiClass fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef serviceClass fill:#1e1b4b,stroke:#a855f7,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef dbClass fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef cacheClass fill:#7f1d1d,stroke:#f87171,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef vectorClass fill:#701a75,stroke:#f472b6,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef plannedClass fill:#292524,stroke:#a8a29e,stroke-width:2px,stroke-dasharray: 5 5,color:#d6d3d1,rx:8px,ry:8px;
+
+    subgraph USER_TIER["1. User & Client Actors"]
+        Candidate["Candidate (Job Seeker)"]:::userClass
+        Recruiter["Recruiter (Talent Lead)"]:::userClass
+        Admin["Administrator (Ops)"]:::userClass
+    end
+
+    subgraph PRESENTATION_TIER["2. Presentation Layer (React 18 + Vite SPA)"]
+        CandidateUI["Candidate Portal<br/>Profile, CV Upload & Status Tracker"]:::clientClass
+        RecruiterUI["Recruiter Portal<br/>Job Offers & AI Matching Cards"]:::clientClass
+        AdminUI["Admin Dashboard<br/>DB / Vector Telemetry"]:::clientClass
+    end
+
+    subgraph BACKEND_TIER["3. Application Layer (FastAPI Backend)"]
+        APIGateway["FastAPI HTTP Router & Bearer Middleware<br/>Port 8000 / Uvicorn ASGI"]:::apiClass
+        CVService["CVService & Extraction Pipeline"]:::serviceClass
+        EmbeddingService["EmbeddingService (all-MiniLM-L6-v2)"]:::serviceClass
+        MatchingService["MatchingService (50/30/20 Multi-Criteria)"]:::serviceClass
+        CacheService["CacheService (Redis JSON)"]:::serviceClass
+    end
+
+    subgraph DATA_TIER["4. Data & Persistence Layer"]
+        MongoDB[("MongoDB 8.0<br/>Primary Relational Documents")]:::dbClass
+        Qdrant[("Qdrant Vector DB 1.15.3<br/>384-d Cosine Candidates Index")]:::vectorClass
+        Redis[("Redis 7.0 Cache<br/>matching:job:* (1h TTL)")]:::cacheClass
+        Neo4j[("Neo4j 5 Graph DB<br/>[Planned Roadmap]")]:::plannedClass
+        Uploads[("Filesystem Mount<br/>/app/uploads/cvs/")]:::dbClass
+    end
+
+    Candidate --> CandidateUI
+    Recruiter --> RecruiterUI
+    Admin --> AdminUI
+
+    CandidateUI -->|REST / JSON| APIGateway
+    RecruiterUI -->|REST / JSON| APIGateway
+    AdminUI -->|REST / JSON| APIGateway
+
+    APIGateway --> CVService
+    APIGateway --> MatchingService
+
+    CVService --> EmbeddingService
+    CVService --> MongoDB
+    CVService --> Qdrant
+    CVService --> Uploads
+    CVService --> CacheService
+
+    MatchingService --> CacheService
+    CacheService <--> Redis
+    MatchingService --> EmbeddingService
+    MatchingService --> Qdrant
+    MatchingService --> MongoDB
+        </div>
+      </div>
+
+      <!-- Layer Breakdown Cards -->
+      <div class="grid-3">
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-cyan">UI</div>
+            <div>
+              <div class="card-title">Presentation Layer</div>
+              <div class="card-subtitle">React 18 + Vite + Tailwind</div>
+            </div>
+          </div>
+          <ul class="feature-list">
+            <li>High-density B2B SaaS layout with dark glassmorphism.</li>
+            <li>Role-based dynamic routing (Candidate, Recruiter, Admin).</li>
+            <li>Recharts data visualization (funnels, donuts, match bars).</li>
+            <li>Single page compilation served via Alpine Nginx container.</li>
+          </ul>
+        </div>
+
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-purple">API</div>
+            <div>
+              <div class="card-title">Application Layer</div>
+              <div class="card-subtitle">FastAPI + Uvicorn + Pydantic v2</div>
+            </div>
+          </div>
+          <ul class="feature-list">
+            <li>Async ASGI server handling non-blocking I/O.</li>
+            <li>Strict request/response validation schemas.</li>
+            <li>Domain-separated router endpoints & service layers.</li>
+            <li>PyMuPDF binary text extraction & SentenceTransformers inference.</li>
+          </ul>
+        </div>
+
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-emerald">DB</div>
+            <div>
+              <div class="card-title">Polyglot Storage</div>
+              <div class="card-subtitle">MongoDB + Qdrant + Redis</div>
+            </div>
+          </div>
+          <ul class="feature-list">
+            <li>MongoDB: Document store for semi-structured candidate data.</li>
+            <li>Qdrant: Sub-millisecond ANN cosine similarity retrieval.</li>
+            <li>Redis: High-speed cached candidate ranking objects.</li>
+            <li>Persistent Docker named volumes safeguarding all data.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 2: CV PROCESSING PIPELINE              -->
+    <!-- ========================================== -->
+    <div class="tab-content" id="tab-cv">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">End-to-End CV Ingestion Pipeline</h2>
+          <p class="section-desc">Lifecycle of an uploaded resume: extraction, deterministic NLP parsing, vectorization, and multi-database persistence.</p>
+        </div>
+        <div class="diagram-badge">cv-processing.mmd</div>
+      </div>
+
+      <div class="diagram-panel">
+        <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor Candidate as Candidate
+    participant API as FastAPI /candidates/me/cv
+    participant Extractor as DocumentExtractionService
+    participant Parser as CVParsingService
+    participant Embedder as EmbeddingService
+    participant Qdrant as Qdrant Vector DB
+    participant Mongo as MongoDB
+    participant Cache as Redis Cache
+
+    Candidate->>API: Upload CV (.pdf, .docx, .txt, .doc)
+    API->>Extractor: extract(file)
+    Note over Extractor: Validates format & file size (max 10MB)<br/>PyMuPDF (PDF) / python-docx (DOCX)
+    Extractor-->>API: raw_text & document metadata
+
+    API->>Parser: parse(raw_text)
+    Note over Parser: Regex section detection (FR / EN)<br/>Matches 150+ skills taxonomy<br/>Calculates total experience years
+    Parser-->>API: Structured candidate profile dict
+
+    API->>Embedder: generate_cv_embedding(structured_data)
+    Note over Embedder: Synthesizes: Summary + Skills + Experience + Edu<br/>Inference via all-MiniLM-L6-v2<br/>Normalizes to 384-d unit vector
+    Embedder-->>API: 384-dimensional vector
+
+    API->>Qdrant: upsert(collection='candidates', point_id=UUIDv5(candidate_id))
+    Note over Qdrant: Point ID = UUIDv5(NAMESPACE_OID, ObjectId)<br/>Payload: candidate_id, skills, total_experience
+    Qdrant-->>API: Upsert ACK
+
+    API->>Mongo: update_one({_id: ObjectId}, {$set: {skills, experience, cv_path}})
+    Mongo-->>API: Document Updated
+
+    API->>Cache: invalidate_matching_cache()
+    Note over Cache: Purges matching:job:* keys
+    Cache-->>API: Cache Evicted
+
+    API-->>Candidate: HTTP 200 OK (Parsed Profile & Skills)
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-indigo">DOC</div>
+            <div>
+              <div class="card-title">Supported File Formats</div>
+              <div class="card-subtitle">DocumentExtractionService</div>
+            </div>
+          </div>
+          <table style="margin-top: 0.5rem;">
+            <thead>
+              <tr><th>Format</th><th>Engine</th><th>Capabilities</th></tr>
+            </thead>
+            <tbody>
+              <tr><td><code>.pdf</code></td><td>PyMuPDF (fitz)</td><td>Fast multi-page text blocks & layout preservation</td></tr>
+              <tr><td><code>.docx</code></td><td>python-docx</td><td>Extracts body paragraphs & structured tables</td></tr>
+              <tr><td><code>.txt</code></td><td>Native Python</td><td>Multi-encoding fallback (UTF-8, Latin-1, CP1252)</td></tr>
+              <tr><td><code>.doc</code></td><td>LibreOffice</td><td>Headless CLI conversion to DOCX (if installed)</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-purple">NLP</div>
+            <div>
+              <div class="card-title">Deterministic Bilingual Parsing</div>
+              <div class="card-subtitle">CVParsingService</div>
+            </div>
+          </div>
+          <ul class="feature-list">
+            <li><strong>Zero External Token Cost:</strong> Operates entirely locally without expensive third-party LLM API delays.</li>
+            <li><strong>Bilingual Header Detection:</strong> Recognizes French and English section markers (Formation / Education, Expérience / Work History, etc.).</li>
+            <li><strong>Hierarchical Skill Taxonomy:</strong> Evaluates languages, frameworks, cloud, databases, concepts, and soft skills.</li>
+            <li><strong>Deterministic UUIDs:</strong> Maps MongoDB <code>ObjectId</code> to Qdrant RFC 4122 UUIDv5 for zero-collision indexing.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 3: AI MATCHING ENGINE                  -->
+    <!-- ========================================== -->
+    <div class="tab-content" id="tab-matching">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Intelligent Semantic Matching Engine</h2>
+          <p class="section-desc">Multi-criteria hybrid ranking algorithm combining dense vector embeddings, skill set overlap, and seniority evaluation.</p>
+        </div>
+        <div class="diagram-badge">matching-engine.mmd</div>
+      </div>
+
+      <div class="diagram-panel">
+        <div class="mermaid">
+graph LR
+    classDef clientClass fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef cacheClass fill:#7f1d1d,stroke:#f87171,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef aiClass fill:#581c87,stroke:#c084fc,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef scoreClass fill:#1e1b4b,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef outputClass fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+
+    RecruiterReq["Recruiter Requests Matching<br/>GET /matching/job/{id}"]:::clientClass
+    CacheCheck{"Redis Cache?<br/>matching:job:{id}:top:{k}"}:::cacheClass
+    CacheHit["Cache HIT (&lt; 4ms)<br/>Return Cached Results"]:::cacheClass
+
+    JobEmbed["Generate Job Vector<br/>SentenceTransformers (384-d)"]:::aiClass
+    QdrantQuery["Qdrant ANN Cosine Search<br/>Retrieve Top 20 Candidates"]:::aiClass
+    Hydrate["Hydrate MongoDB Records<br/>Candidate Names, Emails, Experience"]:::aiClass
+
+    subgraph SCORING["Composite Scoring Formula"]
+        S_sem["Semantic Cosine Score (50%)"]:::scoreClass
+        S_skill["Skills Overlap Ratio (30%)"]:::scoreClass
+        S_exp["Experience Relevance Ratio (20%)"]:::scoreClass
+        Formula["S_final = (0.50 * S_sem) + (0.30 * S_skill) + (0.20 * S_exp)"]:::scoreClass
+    end
+
+    Gate{"Eligibility Gate<br/>Exp >= MinExp?<br/>Matched Skills >= 1?"}:::scoreClass
+    RankSort["Rank & Slice Top-K<br/>Eligible first, Score DESC"]:::outputClass
+    CacheWrite["Write to Redis<br/>TTL: 3600 seconds"]:::cacheClass
+
+    RecruiterReq --> CacheCheck
+    CacheCheck -->|HIT| CacheHit
+    CacheCheck -->|MISS| JobEmbed
+    JobEmbed --> QdrantQuery
+    QdrantQuery --> Hydrate
+    Hydrate --> S_sem
+    Hydrate --> S_skill
+    Hydrate --> S_exp
+    S_sem --> Formula
+    S_skill --> Formula
+    S_exp --> Formula
+    Formula --> Gate
+    Gate --> RankSort
+    RankSort --> CacheWrite
+    CacheWrite --> RecruiterCards["Render Recruiter Cards"]:::outputClass
+        </div>
+      </div>
+
+      <!-- Interactive Calculator Widget -->
+      <div class="calculator-box">
+        <h3 style="font-size: 1.25rem; margin-bottom: 0.5rem;">Interactive Composite Score Calculator</h3>
+        <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 1.5rem;">
+          Test the actual mathematical formulation implemented in <code>backend/app/services/matching_service.py</code>:
+        </p>
+
+        <div class="calc-row">
+          <div class="calc-control">
+            <label>
+              <span>Semantic Similarity (S_sem)</span>
+              <span id="val-sem" style="color: var(--accent-cyan);">0.85</span>
+            </label>
+            <input type="range" id="input-sem" min="0" max="1" step="0.01" value="0.85">
+            <span style="font-size: 0.75rem; color: var(--text-dim);">Cosine similarity from Qdrant (Weight: 50%)</span>
+          </div>
+
+          <div class="calc-control">
+            <label>
+              <span>Skills Overlap (S_skills)</span>
+              <span id="val-skills" style="color: var(--accent-violet);">0.75</span>
+            </label>
+            <input type="range" id="input-skills" min="0" max="1" step="0.01" value="0.75">
+            <span style="font-size: 0.75rem; color: var(--text-dim);">Matched required skills / Total required (Weight: 30%)</span>
+          </div>
+
+          <div class="calc-control">
+            <label>
+              <span>Experience Ratio (S_exp)</span>
+              <span id="val-exp" style="color: var(--accent-blue);">0.80</span>
+            </label>
+            <input type="range" id="input-exp" min="0" max="1" step="0.01" value="0.80">
+            <span style="font-size: 0.75rem; color: var(--text-dim);">Candidate years / Required years, capped at 1.0 (Weight: 20%)</span>
+          </div>
+        </div>
+
+        <div class="calc-result-box">
+          <div>
+            <div style="font-size: 0.8rem; color: var(--text-dim); text-transform: uppercase; font-weight: 600;">Computed Composite Score</div>
+            <div class="calc-score" id="composite-score">81.0%</div>
+          </div>
+          <div style="font-size: 0.85rem; color: var(--text-muted); max-width: 500px;">
+            <code>S_overall = (0.50 × <span id="eq-sem">0.85</span>) + (0.30 × <span id="eq-skills">0.75</span>) + (0.20 × <span id="eq-exp">0.80</span>) = <span id="eq-res">0.8100</span></code>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 4: POLYGLOT DATABASES                  -->
+    <!-- ========================================== -->
+    <div class="tab-content" id="tab-database">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Polyglot Database Architecture</h2>
+          <p class="section-desc">Specialized persistence layers: MongoDB (Relational Entities), Qdrant (Dense Vectors), Redis (Caching), and Neo4j (Graph Roadmap).</p>
+        </div>
+        <div class="diagram-badge">database-architecture.mmd</div>
+      </div>
+
+      <div class="diagram-panel">
+        <div class="mermaid">
+erDiagram
+    USERS ||--o| CANDIDATES : "1:1 Profile"
+    USERS ||--o| RECRUITERS : "1:1 Profile"
+    COMPANIES ||--o{ RECRUITERS : "Employs"
+    COMPANIES ||--o{ JOB_OFFERS : "Publishes"
+    RECRUITERS ||--o{ JOB_OFFERS : "Creates"
+    CANDIDATES ||--o{ APPLICATIONS : "Submits"
+    JOB_OFFERS ||--o{ APPLICATIONS : "Receives"
+
+    USERS {
+        ObjectId id PK
+        string email UK
+        string hashed_password
+        string role "candidate | recruiter | admin"
+        boolean is_verified
+        string verification_code
+    }
+
+    CANDIDATES {
+        ObjectId id PK
+        ObjectId user_id FK
+        list skills
+        list experience
+        list education
+        float total_experience
+        string cv_path
+    }
+
+    JOB_OFFERS {
+        ObjectId id PK
+        ObjectId company_id FK
+        string title
+        list required_skills
+        int min_experience
+        string status "open | closed"
+    }
+
+    APPLICATIONS {
+        ObjectId id PK
+        ObjectId candidate_id FK
+        ObjectId job_offer_id FK
+        string status "pending | accepted | rejected"
+    }
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-emerald">MDB</div>
+            <div>
+              <div class="card-title">MongoDB 8.0</div>
+              <div class="card-subtitle">Primary Document Store</div>
+            </div>
+          </div>
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+            Maintains business entities with nested arrays for flexible resume structures without expensive multi-join queries.
+          </p>
+          <ul class="feature-list">
+            <li>Collections: <code>users</code>, <code>candidates</code>, <code>recruiters</code>, <code>companies</code>, <code>job_offers</code>, <code>applications</code>.</li>
+            <li>Atomic profile updates during CV upload.</li>
+            <li>Internal network isolation on port 27017.</li>
+          </ul>
+        </div>
+
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-purple">QDR</div>
+            <div>
+              <div class="card-title">Qdrant 1.15.3</div>
+              <div class="card-subtitle">Vector Search Engine</div>
+            </div>
+          </div>
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+            Specialized for sub-millisecond Approximate Nearest Neighbor (ANN) search over high-dimensional vector spaces.
+          </p>
+          <ul class="feature-list">
+            <li>Collection: <code>candidates</code> (384 dimensions, Cosine metric).</li>
+            <li>Point IDs: Deterministic RFC 4122 UUIDv5 from MongoDB ObjectId.</li>
+            <li>Payload Filtering: Skills and experience payload attachments.</li>
+          </ul>
+        </div>
+
+        <div class="info-card">
+          <div class="info-card-header">
+            <div class="card-icon icon-rose">RED</div>
+            <div>
+              <div class="card-title">Redis 7.0</div>
+              <div class="card-subtitle">High-Speed Cache</div>
+            </div>
+          </div>
+          <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+            Prevents repeated neural inference and vector similarity calculations for active job offer match lookups.
+          </p>
+          <ul class="feature-list">
+            <li>Key Pattern: <code>matching:job:{id}:top:{k}</code>.</li>
+            <li>TTL: 3600 seconds (1 hour auto-expiry).</li>
+            <li>Sub-4ms latency on cache hits (~97% acceleration).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 5: AUTH & RBAC                         -->
+    <!-- ========================================== -->
+    <div class="tab-content" id="tab-auth">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Authentication &amp; Role-Based Authorization</h2>
+          <p class="section-desc">Argon2 password hashing, 6-digit email OTP codes, signed JWT tokens, and declarative endpoint guards.</p>
+        </div>
+        <div class="diagram-badge">authentication-flow.mmd</div>
+      </div>
+
+      <div class="diagram-panel">
+        <div class="mermaid">
+sequenceDiagram
+    autonumber
+    actor User as User
+    participant UI as React Frontend
+    participant API as FastAPI /auth
+    participant Security as Security (pwdlib / JWT)
+    participant Mongo as MongoDB
+    participant SMTP as Mailpit SMTP
+
+    Note over User, SMTP: 1. Registration & OTP Flow
+    User->>UI: Registers (email, password, role)
+    UI->>API: POST /auth/register
+    API->>Security: hash_password(password) [Argon2]
+    API->>API: Generate 6-digit OTP (15-min expiry)
+    API->>Mongo: Insert User (is_verified: false)
+    API->>SMTP: Send OTP verification code email
+    API-->>UI: HTTP 201 Created
+
+    Note over User, Mongo: 2. Verification Flow
+    User->>UI: Enters 6-digit code
+    UI->>API: POST /auth/verify (email, code)
+    API->>Mongo: Validate OTP & set is_verified: true
+    API-->>UI: HTTP 200 OK
+
+    Note over User, UI: 3. Login & Bearer Token
+    User->>UI: Submits credentials
+    UI->>API: POST /auth/login
+    API->>Security: verify_password(plain, hash)
+    API->>Security: create_access_token(user_id) [HS256, 60m]
+    API-->>UI: HTTP 200 OK {access_token, user}
+    UI->>UI: Store token in localStorage
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Role</th>
+              <th>Allowed Capabilities &amp; Access Scope</th>
+              <th>Guarded Routes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Candidate</strong></td>
+              <td>Manage personal profile, upload CV documents, explore job offers, submit 1-click applications, track application status.</td>
+              <td><code>/candidates/me</code>, <code>/candidates/me/cv</code>, <code>/applications/candidate/me</code></td>
+            </tr>
+            <tr>
+              <td><strong>Recruiter</strong></td>
+              <td>Create and manage job offers, execute AI candidate matching, view candidate cards &amp; skill breakdowns, update application statuses, download candidate CV PDFs.</td>
+              <td><code>/job-offers</code>, <code>/matching/job/{id}</code>, <code>/candidates/{id}/cv/download</code>, <code>/applications/{id}</code></td>
+            </tr>
+            <tr>
+              <td><strong>Admin</strong></td>
+              <td>Inspect system telemetry, view database point counts, monitor user accounts, audit recruitment platform metrics.</td>
+              <td><code>/admin/*</code>, <code>/dashboard/admin</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 6: DOCKER TOPOLOGY                     -->
+    <!-- ========================================== -->
+    <div class="tab-content" id="tab-docker">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Docker Multi-Container Topology</h2>
+          <p class="section-desc">Container orchestration, isolated bridge networking, port mappings, and persistent storage volumes.</p>
+        </div>
+        <div class="diagram-badge">docker-infrastructure.mmd</div>
+      </div>
+
+      <div class="diagram-panel">
+        <div class="mermaid">
+graph TB
+    classDef hostClass fill:#020617,stroke:#64748b,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef appClass fill:#0f172a,stroke:#38bdf8,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef dataClass fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef cacheClass fill:#7f1d1d,stroke:#f87171,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef vectorClass fill:#701a75,stroke:#f472b6,stroke-width:2px,color:#f8fafc,rx:8px,ry:8px;
+    classDef plannedClass fill:#1c1917,stroke:#fbbf24,stroke-width:2px,stroke-dasharray: 5 5,color:#fef3c7,rx:8px,ry:8px;
+
+    subgraph HOST["Host Machine Interfaces"]
+        Browser["Host Browser / Client Access<br/>:3000 (React) | :8000 (API) | :6333 (Qdrant) | :8025 (Mailpit)"]:::hostClass
+    end
+
+    subgraph DOCKER_ENGINE["Docker Network: smartrecruit-network (Bridge)"]
+        FrontendCont["smartrecruit-frontend<br/>nginx:alpine (:80)<br/>Public: 3000:80"]:::appClass
+        BackendCont["smartrecruit-backend<br/>python:3.11 / Uvicorn (:8000)<br/>Public: 8000:8000"]:::appClass
+        MongoCont["smartrecruit-mongodb<br/>mongo:8<br/>Internal: mongodb:27017"]:::dataClass
+        RedisCont["smartrecruit-redis<br/>redis:7-alpine<br/>Internal: redis:6379"]:::cacheClass
+        QdrantCont["smartrecruit-qdrant<br/>qdrant:v1.15.3<br/>Public: 6333:6333"]:::vectorClass
+        MailpitCont["smartrecruit-mailpit<br/>axllent/mailpit<br/>Public: 1025 & 8025"]:::appClass
+        Neo4jCont["smartrecruit-neo4j<br/>neo4j:5-community<br/>[Planned Integration]"]:::plannedClass
+    end
+
+    subgraph VOLUMES["Named Persistent Volumes"]
+        V1[("uploads-data -> /app/uploads")]
+        V2[("mongo-data -> /data/db")]
+        V3[("redis-data -> /data")]
+        V4[("qdrant-data -> /qdrant/storage")]
+    end
+
+    Browser -->|Port 3000| FrontendCont
+    Browser -->|Port 8000| BackendCont
+    FrontendCont --> BackendCont
+    BackendCont --> MongoCont
+    BackendCont --> RedisCont
+    BackendCont --> QdrantCont
+    BackendCont --> MailpitCont
+
+    BackendCont --- V1
+    MongoCont --- V2
+    RedisCont --- V3
+    QdrantCont --- V4
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Service</th>
+              <th>Container Name</th>
+              <th>Internal DNS</th>
+              <th>Host Port</th>
+              <th>Storage Volume</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>frontend</code></td>
+              <td><code>smartrecruit-frontend</code></td>
+              <td><code>frontend:80</code></td>
+              <td><code>3000:80</code></td>
+              <td>Static Web Bundle (Nginx)</td>
+            </tr>
+            <tr>
+              <td><code>backend</code></td>
+              <td><code>smartrecruit-backend</code></td>
+              <td><code>backend:8000</code></td>
+              <td><code>8000:8000</code></td>
+              <td><code>uploads-data:/app/uploads</code></td>
+            </tr>
+            <tr>
+              <td><code>mongodb</code></td>
+              <td><code>smartrecruit-mongodb</code></td>
+              <td><code>mongodb:27017</code></td>
+              <td><em>None (Protected)</em></td>
+              <td><code>mongo-data:/data/db</code></td>
+            </tr>
+            <tr>
+              <td><code>redis</code></td>
+              <td><code>smartrecruit-redis</code></td>
+              <td><code>redis:6379</code></td>
+              <td><em>None (Protected)</em></td>
+              <td><code>redis-data:/data</code></td>
+            </tr>
+            <tr>
+              <td><code>qdrant</code></td>
+              <td><code>smartrecruit-qdrant</code></td>
+              <td><code>qdrant:6333</code></td>
+              <td><code>6333:6333</code></td>
+              <td><code>qdrant-data:/qdrant/storage</code></td>
+            </tr>
+            <tr>
+              <td><code>mailpit</code></td>
+              <td><code>smartrecruit-mailpit</code></td>
+              <td><code>mailpit:1025</code></td>
+              <td><code>1025, 8025</code></td>
+              <td>In-Memory Mail Mock</td>
+            </tr>
+            <tr>
+              <td><code>neo4j</code></td>
+              <td><code>smartrecruit-neo4j</code></td>
+              <td><code>neo4j:7687</code></td>
+              <td><code>7474, 7687</code></td>
+              <td><code>neo4j-data:/data</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- TAB 7: ROADMAP MATRIX                      -->
+    <!-- ========================================== -->
+    <div class="tab-content" id="tab-matrix">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">Architectural Implementation vs. Roadmap Matrix</h2>
+          <p class="section-desc">Honest, verified technical audit distinguishing active production features from planned developments.</p>
+        </div>
+      </div>
+
+      <div class="table-container">
+        <table>
+          <thead>
+            <tr>
+              <th>Domain</th>
+              <th>Capability</th>
+              <th>Status</th>
+              <th>Verification &amp; Implementation Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Security</td>
+              <td>Argon2 / pwdlib Password Hashing</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>app/core/security.py</code> — PasswordHash.recommended()</td>
+            </tr>
+            <tr>
+              <td>Security</td>
+              <td>6-digit Email Verification OTP</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>app/services/verification_service.py</code> via Mailpit SMTP</td>
+            </tr>
+            <tr>
+              <td>Security</td>
+              <td>Role-Guarded Endpoint Dependencies</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>app/core/dependencies.py</code> — require_role()</td>
+            </tr>
+            <tr>
+              <td>CV Pipeline</td>
+              <td>PyMuPDF Native PDF Text Extraction</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>app/services/document_extraction_service.py</code></td>
+            </tr>
+            <tr>
+              <td>CV Pipeline</td>
+              <td>DOCX / TXT / DOC Multi-Format Support</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td>python-docx &amp; encoding fallbacks</td>
+            </tr>
+            <tr>
+              <td>CV Pipeline</td>
+              <td>Deterministic Bilingual Taxonomy Parsing</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>app/services/cv_parsing_service.py</code> (150+ skills)</td>
+            </tr>
+            <tr>
+              <td>AI Vector Engine</td>
+              <td>384-d Dense Neural Embeddings</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td>SentenceTransformers (<code>all-MiniLM-L6-v2</code>)</td>
+            </tr>
+            <tr>
+              <td>AI Vector Engine</td>
+              <td>Qdrant ANN Vector Cosine Search</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td>Collection <code>candidates</code>, UUIDv5 deterministic indexing</td>
+            </tr>
+            <tr>
+              <td>AI Matching</td>
+              <td>Multi-Criteria 50/30/20 Scoring Formula</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>app/services/matching_service.py</code></td>
+            </tr>
+            <tr>
+              <td>AI Matching</td>
+              <td>MongoDB Skill Overlap Fallback</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td>Automatic fallback if vector engine is unavailable</td>
+            </tr>
+            <tr>
+              <td>Caching</td>
+              <td>Redis In-Memory Result Caching</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>matching:job:{id}:top:{k}</code> with 3600s TTL</td>
+            </tr>
+            <tr>
+              <td>Caching</td>
+              <td>Proactive Cache Eviction on CV Upload</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td>Deletes matching pattern on candidate profile change</td>
+            </tr>
+            <tr>
+              <td>ATS Platform</td>
+              <td>Job Offers &amp; Application Pipelines</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td>Pending -&gt; Reviewing -&gt; Accepted / Rejected</td>
+            </tr>
+            <tr>
+              <td>ATS Platform</td>
+              <td>Recruiter CV PDF Download Endpoint</td>
+              <td><span class="badge-status badge-implemented">Implemented</span></td>
+              <td><code>/candidates/{id}/cv/download</code></td>
+            </tr>
+            <tr>
+              <td>Graph Engine</td>
+              <td>Neo4j 5 Docker Container Provisioning</td>
+              <td><span class="badge-status badge-implemented">Provisioned</span></td>
+              <td>Container running, ports 7474/7687, volume <code>neo4j-data</code></td>
+            </tr>
+            <tr>
+              <td>Graph Engine</td>
+              <td>Talent Graph Referral Network Queries</td>
+              <td><span class="badge-status badge-planned">Planned Roadmap</span></td>
+              <td>Driver installed; Cypher query layer in development</td>
+            </tr>
+            <tr>
+              <td>Background Jobs</td>
+              <td>Asynchronous Celery / Redis Task Queue</td>
+              <td><span class="badge-status badge-planned">Planned Roadmap</span></td>
+              <td>For high-volume batch resume processing</td>
+            </tr>
+            <tr>
+              <td>Document AI</td>
+              <td>OCR Pipeline for Scanned Images</td>
+              <td><span class="badge-status badge-planned">Planned Roadmap</span></td>
+              <td>Tesseract integration for raster-only PDF files</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <p>
+      SmartRecruit Architecture Specification &amp; System Blueprints &bull;
+      Designed for Software Engineers, Evaluators &amp; System Architects &bull;
+      <a href="architecture-report.md">Read Full Technical Report (Markdown)</a>
+    </p>
+  </footer>
+
+  <!-- Script for Tabs and Calculator -->
+  <script>
+    // Mermaid Initialization
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: 'dark',
+      themeVariables: {
+        darkMode: true,
+        background: '#0f172a',
+        primaryColor: '#1e293b',
+        primaryTextColor: '#f8fafc',
+        primaryBorderColor: '#38bdf8',
+        lineColor: '#64748b',
+        secondaryColor: '#1e1b4b',
+        tertiaryColor: '#090d16'
+      }
+    });
+
+    const renderedTabs = new Set();
+
+    async function renderTabDiagrams(tabElement) {
+      if (!tabElement || !window.mermaid) return;
+      const nodes = tabElement.querySelectorAll('.mermaid');
+      if (nodes.length > 0) {
+        try {
+          await mermaid.run({ nodes });
+        } catch (err) {
+          console.warn('Mermaid render notice:', err);
+        }
+      }
+    }
+
+    // Initial render of first active tab
+    window.addEventListener('DOMContentLoaded', async () => {
+      const initialTab = document.querySelector('.tab-content.active');
+      if (initialTab) {
+        await renderTabDiagrams(initialTab);
+        renderedTabs.add(initialTab.id);
+      }
+    });
+
+    // Tab Navigation
+    const navTabs = document.querySelectorAll('.nav-tab');
+    const tabContents = document.querySelectorAll('.tab-content');
+
+    navTabs.forEach(tab => {
+      tab.addEventListener('click', async () => {
+        navTabs.forEach(t => t.classList.remove('active'));
+        tabContents.forEach(c => c.classList.remove('active'));
+
+        tab.classList.add('active');
+        const targetId = tab.getAttribute('data-tab');
+        const targetEl = document.getElementById(targetId);
+        if (targetEl) {
+          targetEl.classList.add('active');
+          if (!renderedTabs.has(targetId)) {
+            await renderTabDiagrams(targetEl);
+            renderedTabs.add(targetId);
+          }
+          window.dispatchEvent(new Event('resize'));
+        }
+      });
+    });
+
+    // Formula Calculator
+    const inSem = document.getElementById('input-sem');
+    const inSkills = document.getElementById('input-skills');
+    const inExp = document.getElementById('input-exp');
+
+    const valSem = document.getElementById('val-sem');
+    const valSkills = document.getElementById('val-skills');
+    const valExp = document.getElementById('val-exp');
+
+    const eqSem = document.getElementById('eq-sem');
+    const eqSkills = document.getElementById('eq-skills');
+    const eqExp = document.getElementById('eq-exp');
+    const eqRes = document.getElementById('eq-res');
+    const compositeScore = document.getElementById('composite-score');
+
+    function updateCalculator() {
+      const s = parseFloat(inSem.value);
+      const k = parseFloat(inSkills.value);
+      const e = parseFloat(inExp.value);
+
+      valSem.textContent = s.toFixed(2);
+      valSkills.textContent = k.toFixed(2);
+      valExp.textContent = e.toFixed(2);
+
+      eqSem.textContent = s.toFixed(2);
+      eqSkills.textContent = k.toFixed(2);
+      eqExp.textContent = e.toFixed(2);
+
+      const total = (0.50 * s) + (0.30 * k) + (0.20 * e);
+      eqRes.textContent = total.toFixed(4);
+      compositeScore.textContent = (total * 100).toFixed(1) + '%';
+    }
+
+    if (inSem && inSkills && inExp) {
+      inSem.addEventListener('input', updateCalculator);
+      inSkills.addEventListener('input', updateCalculator);
+      inExp.addEventListener('input', updateCalculator);
+    }
+  </script>
+</body>
+</html>
