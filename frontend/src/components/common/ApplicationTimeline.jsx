@@ -1,4 +1,4 @@
-import { Check, Clock, Eye, CheckCircle2, XCircle } from 'lucide-react'
+import { Check, XCircle } from 'lucide-react'
 
 export default function ApplicationTimeline({ status, appliedAt, updatedAt }) {
   const steps = [
@@ -47,8 +47,8 @@ export default function ApplicationTimeline({ status, appliedAt, updatedAt }) {
                   isRejected
                     ? 'bg-rose-50 text-rose-600 border-2 border-rose-500'
                     : isDone
-                    ? 'bg-indigo-600 text-white shadow-indigo-200'
-                    : 'bg-white text-slate-400 border-2 border-slate-200'
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-white text-slate-500 border-2 border-slate-200'
                 } ${isCurrent && !isRejected ? 'ring-4 ring-indigo-100 scale-110' : ''}`}
               >
                 {isRejected ? (
@@ -64,11 +64,11 @@ export default function ApplicationTimeline({ status, appliedAt, updatedAt }) {
                 <p className={`text-xs font-semibold leading-tight ${isCurrent ? 'text-indigo-600 font-bold' : isRejected ? 'text-rose-600' : 'text-slate-700'}`}>
                   {step.label}
                 </p>
-                <p className="text-[10px] text-slate-400 mt-0.5 hidden sm:block">
+                <p className="text-[10px] text-slate-500 mt-0.5 hidden sm:block">
                   {step.description}
                 </p>
                 {step.date && (
-                  <span className="text-[10px] font-mono text-slate-400 mt-0.5 block">
+                  <span className="text-[10px] font-mono text-slate-500 mt-0.5 block">
                     {new Date(step.date).toLocaleDateString()}
                   </span>
                 )}

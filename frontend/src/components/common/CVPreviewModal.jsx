@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { X, Download, FileText, ExternalLink, Loader2 } from 'lucide-react'
+import { X, Download, FileText, Loader2 } from 'lucide-react'
 import { downloadApplicationCV } from '../../api/applications'
 import { downloadBlob } from '../../utils/download'
 import toast from 'react-hot-toast'
@@ -21,7 +21,7 @@ export default function CVPreviewModal({ application, onClose }) {
         const blob = new Blob([res.data], { type: 'application/pdf' })
         objectUrl = URL.createObjectURL(blob)
         setPdfUrl(objectUrl)
-      } catch (err) {
+      } catch {
         setError('Could not load CV preview. Please download the file instead.')
       } finally {
         setLoading(false)
@@ -48,8 +48,8 @@ export default function CVPreviewModal({ application, onClose }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-xs animate-fadeIn">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col w-full max-w-5xl h-[88vh] overflow-hidden">
+    <div className="modal-backdrop flex items-center justify-center p-4 sm:p-6">
+      <div className="bg-white rounded-xl shadow-xl border border-slate-200 flex flex-col w-full max-w-5xl h-[88vh] overflow-hidden">
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
           <div className="flex items-center gap-3">
@@ -60,7 +60,7 @@ export default function CVPreviewModal({ application, onClose }) {
               <h3 className="text-sm font-bold text-slate-800 truncate max-w-md">
                 {application.cv_filename || 'Candidate Resume'}
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-500">
                 Application #{application.id?.slice(-8)} • Applied: {application.applied_at ? new Date(application.applied_at).toLocaleDateString() : 'N/A'}
               </p>
             </div>
@@ -76,7 +76,7 @@ export default function CVPreviewModal({ application, onClose }) {
             </button>
             <button
               onClick={onClose}
-              className="p-2 text-slate-400 hover:text-slate-600 rounded-xl hover:bg-slate-100 transition-colors"
+              className="p-2 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-100 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
@@ -94,7 +94,7 @@ export default function CVPreviewModal({ application, onClose }) {
 
           {error ? (
             <div className="flex flex-col items-center justify-center h-full text-center px-4">
-              <FileText className="w-12 h-12 text-slate-300 mb-3" />
+              <FileText className="w-12 h-12 text-slate-400 mb-3" />
               <p className="text-sm font-semibold text-slate-700">{error}</p>
               <button onClick={handleDownload} className="btn-primary mt-4 text-xs py-2 px-4 gap-1.5">
                 <Download className="w-3.5 h-3.5" /> Download File Directly
