@@ -240,15 +240,11 @@ async def extract_skills_from_cv(
 
     # Parse CV using CVParsingService taxonomy
     parsed = cv_parsing_service.parse(cv_text, filename=candidate.get("cv_filename", "cv.pdf"))
-    parsed_skills = parsed.get("skills", [])
-
-    # Merge with existing skills (avoiding duplicates)
-    existing_skills = set(candidate.get("skills") or [])
-    merged_skills = sorted(list(existing_skills.union(set(parsed_skills))))
+    parsed_skills = sorted(list(set(parsed.get("skills", []))))
 
     now = datetime.now(timezone.utc)
     update_data = {
-        "skills": merged_skills,
+        "skills": parsed_skills,
         "cv_text": cv_text,
         "updated_at": now,
     }
@@ -280,7 +276,7 @@ async def extract_skills_from_cv(
             "candidate_id": str(candidate["_id"]),
             "user_id": str(candidate.get("user_id")),
             "full_name": candidate.get("full_name"),
-            "skills": merged_skills,
+            "skills": parsed_skills,
             "location": candidate.get("location"),
             "years_of_experience": parsed.get("years_of_experience", 0.0),
             "has_cv": True,
@@ -299,8 +295,8 @@ async def extract_skills_from_cv(
     return {
         "message": f"Successfully extracted and saved {len(parsed_skills)} skills from CV",
         "extracted_skills": parsed_skills,
-        "all_skills": merged_skills,
-        "count": len(merged_skills)
+        "all_skills": parsed_skills,
+        "count": len(parsed_skills)
     }
 
 

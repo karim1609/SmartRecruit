@@ -188,12 +188,9 @@ class CVService:
             "updated_at": now,
         }
 
-        # Merge extracted skills with existing candidate skills (avoiding duplicates)
-        existing_skills = set(candidate.get("skills") or [])
-        parsed_skills = set(parsed_data.get("skills") or [])
-        merged_skills = sorted(list(existing_skills.union(parsed_skills)))
-        if merged_skills:
-            update_fields["skills"] = merged_skills
+        # Update skills to strictly match the newly uploaded CV
+        parsed_skills = sorted(list(set(parsed_data.get("skills") or [])))
+        update_fields["skills"] = parsed_skills
 
         # Update contact info if missing on profile
         if not candidate.get("phone") and parsed_data["personal_info"].get("phone"):
@@ -266,6 +263,7 @@ class CVService:
                 "cv_filename": None,
                 "cv_path": None,
                 "cv_text": None,
+                "skills": [],
                 "embedding_id": None,
                 "updated_at": now,
             }},

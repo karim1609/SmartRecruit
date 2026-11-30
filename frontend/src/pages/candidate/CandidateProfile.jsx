@@ -192,8 +192,9 @@ export default function CandidateProfile() {
     if (!confirm('Are you sure you want to delete your current CV?')) return
     try {
       await deleteCandidateCV()
-      toast.success('CV removed from profile.')
-      load()
+      toast.success('CV removed and skills reset.')
+      setForm(prev => ({ ...prev, skills: [] }))
+      await load()
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to delete CV.')
     }
