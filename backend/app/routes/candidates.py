@@ -196,61 +196,6 @@ async def upload_candidate_cv(
         )
 
 
-@router.get("/me/cv")
-def get_candidate_cv(
-    current_user: dict = Depends(require_role("candidate"))
-):
-    candidate = candidates_collection.find_one({
-        "user_id": current_user["id"]
-    })
-
-    if not candidate or not candidate.get("cv_path") or not os.path.exists(candidate["cv_path"]):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="CV file not found"
-        )
-
-    cv_filename = candidate.get("cv_filename", "resume.pdf")
-    media_type = "application/pdf" if cv_filename.lower().endswith(".pdf") else "application/octet-stream"
-
-    return FileResponse(
-        path=candidate["cv_path"],
-        filename=cv_filename,
-        media_type=media_type
-    )
-
-
-@router.get("/{candidate_id}/cv")
-def get_candidate_cv_by_id(
-    candidate_id: str,
-    current_user: dict = Depends(require_role("recruiter", "admin")),
-):
-    """Allow recruiters and admins to download a candidate's CV from matching or search."""
-    try:
-        cand_oid = ObjectId(candidate_id)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid candidate ID"
-        )
-
-    candidate = candidates_collection.find_one({"_id": cand_oid})
-    if not candidate or not candidate.get("cv_path") or not os.path.exists(candidate["cv_path"]):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="CV file not found"
-        )
-
-    cv_filename = candidate.get("cv_filename", "resume.pdf")
-    media_type = "application/pdf" if cv_filename.lower().endswith(".pdf") else "application/octet-stream"
-
-    return FileResponse(
-        path=candidate["cv_path"],
-        filename=cv_filename,
-        media_type=media_type,
-    )
-
-
 @router.post("/me/cv/extract-skills")
 async def extract_skills_from_cv(
     current_user: dict = Depends(require_role("candidate"))
@@ -357,6 +302,61 @@ async def extract_skills_from_cv(
         "all_skills": merged_skills,
         "count": len(merged_skills)
     }
+
+
+@router.get("/me/cv")
+def get_candidate_cv(
+    current_user: dict = Depends(require_role("candidate"))
+):
+    candidate = candidates_collection.find_one({
+        "user_id": current_user["id"]
+    })
+
+    if not candidate or not candidate.get("cv_path") or not os.path.exists(candidate["cv_path"]):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="CV file not found"
+        )
+
+    cv_filename = candidate.get("cv_filename", "resume.pdf")
+    media_type = "application/pdf" if cv_filename.lower().endswith(".pdf") else "application/octet-stream"
+
+    return FileResponse(
+        path=candidate["cv_path"],
+        filename=cv_filename,
+        media_type=media_type
+    )
+
+
+@router.get("/{candidate_id}/cv")
+def get_candidate_cv_by_id(
+    candidate_id: str,
+    current_user: dict = Depends(require_role("recruiter", "admin")),
+):
+    """Allow recruiters and admins to download a candidate's CV from matching or search."""
+    try:
+        cand_oid = ObjectId(candidate_id)
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid candidate ID"
+        )
+
+    candidate = candidates_collection.find_one({"_id": cand_oid})
+    if not candidate or not candidate.get("cv_path") or not os.path.exists(candidate["cv_path"]):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="CV file not found"
+        )
+
+    cv_filename = candidate.get("cv_filename", "resume.pdf")
+    media_type = "application/pdf" if cv_filename.lower().endswith(".pdf") else "application/octet-stream"
+
+    return FileResponse(
+        path=candidate["cv_path"],
+        filename=cv_filename,
+        media_type=media_type,
+    )
 
 
 @router.delete("/me/cv", status_code=status.HTTP_204_NO_CONTENT)
