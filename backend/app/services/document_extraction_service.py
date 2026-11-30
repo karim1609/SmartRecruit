@@ -267,12 +267,14 @@ class DocumentExtractionService:
     # --------------------------------------------------------------------------
 
     def _extract_pdf(self, file_bytes: bytes, filename: str) -> str:
-        """Extract text from PDF using PyMuPDF (fitz)."""
+        """Extract text from PDF using PyMuPDF."""
         try:
             try:
-                import pymupdf as fitz
+                import pymupdf
+                open_pdf = pymupdf.open
             except ImportError:
                 import fitz
+                open_pdf = fitz.open
         except ImportError as e:
             raise DocumentExtractionError(
                 "PyMuPDF library is not installed. Please install PyMuPDF to extract PDF documents."
@@ -281,7 +283,7 @@ class DocumentExtractionService:
         doc = None
         try:
             try:
-                doc = fitz.open(stream=file_bytes, filetype="pdf")
+                doc = open_pdf(stream=file_bytes, filetype="pdf")
             except Exception as e:
                 raise CorruptedDocumentError(f"Corrupted or invalid PDF file '{filename}': {str(e)}") from e
 
@@ -493,3 +495,9 @@ class DocumentExtractionService:
         text_joined = re.sub(r"\n{3,}", "\n\n", text_joined)
 
         return text_joined.strip()
+
+
+# Singleton instance
+document_extraction_service = DocumentExtractionService()
+CVExtractionService = DocumentExtractionService
+cv_extraction_service = document_extraction_service
