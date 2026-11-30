@@ -1,16 +1,18 @@
 
+import logging
 from bson import ObjectId
 from bson.errors import InvalidId
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.database.connection import (
-    job_offers_collection,
-    company_members_collection
-)
-
 from app.core.dependencies import require_role
-from app.services.matching_service import find_top_candidates_for_job
+from app.database.connection import (
+    company_members_collection,
+    job_offers_collection,
+)
+from app.services.cache_service import cache_service
+from app.services.matching_service import matching_service
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -58,7 +60,8 @@ def verify_job_access(job: dict, current_user: dict):
 def match_candidates(
     job_id: str,
     top_k: int = Query(default=5, ge=1, le=20),
-    current_user: dict = Depends(require_role("recruiter", "admin"))
+    refresh: bool = Query(default=False, description="Bypass cache and force recalculation"),
+    current_user: dict = Depends(require_role("recruiter", "admin")),
 ):
 
     # 1. Validate job ID
@@ -92,21 +95,26 @@ def match_candidates(
             detail="Job description is missing"
         )
 
-    # 5. Call AI matching service
+    # 5. Invalidate cache if refresh requested
+    if refresh:
+        cache_service.invalidate_job_matching(job_id)
+
+    # 6. Call AI matching service
     try:
-        matches = find_top_candidates_for_job(
+        matches = matching_service.match_candidates_for_job(
             job=job,
-            top_k=top_k
+            top_k=top_k,
+            use_cache=not refresh,
         )
 
-    except Exception:
-        # Log the actual exception internally in production
+    except Exception as exc:
+        logger.error("AI matching failed for job %s: %s", job_id, exc)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="AI matching service is currently unavailable"
         )
 
-    # 6. Return matching results
+    # 7. Return matching results
     return {
         "job_id": str(job["_id"]),
         "job_title": job.get("title"),
@@ -123,7 +131,19 @@ def match_candidates(
 def matching_health(
     current_user: dict = Depends(require_role("recruiter", "admin"))
 ):
+    from app.database.qdrant import get_qdrant_client
+    qdrant_status = "unavailable"
+    try:
+        get_qdrant_client().get_collections()
+        qdrant_status = "connected"
+    except Exception:
+        pass
+
+    redis_status = "connected" if cache_service._client else "unavailable"
+
     return {
         "service": "AI Matching",
-        "status": "available"
+        "status": "available",
+        "vector_db": qdrant_status,
+        "cache": redis_status,
     }

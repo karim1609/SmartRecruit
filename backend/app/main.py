@@ -29,6 +29,19 @@ from app.routes import (
 async def lifespan(app: FastAPI):
     # Startup
     initialize_database()
+    # Eagerly initialize Qdrant collection and backfill if empty
+    try:
+        from app.database.qdrant import initialize_qdrant_collection, get_qdrant_client
+        initialize_qdrant_collection()
+        qdrant = get_qdrant_client()
+        coll_info = qdrant.get_collection(settings.QDRANT_COLLECTION)
+        if coll_info.points_count == 0:
+            from app.services.cv_service import cv_service
+            cv_service.sync_and_index_all_candidates()
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("Qdrant collection init/sync on startup failed: %s", exc)
+
     # Eagerly initialize Redis connection pool
     try:
         get_redis_client().ping()
