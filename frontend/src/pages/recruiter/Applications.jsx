@@ -80,8 +80,8 @@ export default function RecruiterApplications() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Application ID</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Job ID</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Candidate</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Job Position</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Candidate CV</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Status</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Applied</th>
@@ -91,8 +91,26 @@ export default function RecruiterApplications() {
             <tbody className="divide-y divide-slate-100">
               {apps.map(app => (
                 <tr key={app.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-mono text-xs text-slate-600">{app.id?.slice(-10)}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-slate-500">{app.job_offer_id?.slice(-10)}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-800 text-xs">
+                      {app.candidate_name || `Applicant #${app.candidate_id?.slice(-6)}`}
+                    </div>
+                    {app.candidate_email && (
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        {app.candidate_email}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-800 text-xs">
+                      {app.job_title || `Job #${app.job_offer_id?.slice(-6)}`}
+                    </div>
+                    {app.company_name && (
+                      <div className="text-[11px] text-slate-500">
+                        {app.company_name}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-4 py-3">
                     {app.cv_filename ? (
                       <button
@@ -124,21 +142,23 @@ export default function RecruiterApplications() {
       {selected && (
         <Modal title="Review Application" onClose={() => setSelected(null)} size="lg">
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3 text-sm">
+            <div className="grid grid-cols-2 gap-3 text-sm bg-slate-50 p-3.5 rounded-xl border border-slate-200">
               <div>
-                <p className="text-xs text-slate-400 uppercase font-semibold mb-0.5">Application ID</p>
-                <p className="font-mono text-xs text-slate-700">{selected.id}</p>
+                <p className="text-xs text-slate-400 uppercase font-semibold mb-0.5">Candidate</p>
+                <p className="font-semibold text-slate-800 text-sm">{selected.candidate_name || 'Anonymous Applicant'}</p>
+                <p className="font-mono text-xs text-slate-500">{selected.candidate_email || `ID: ${selected.candidate_id}`}</p>
               </div>
               <div>
-                <p className="text-xs text-slate-400 uppercase font-semibold mb-0.5">Candidate ID</p>
-                <p className="font-mono text-xs text-slate-700">{selected.candidate_id}</p>
+                <p className="text-xs text-slate-400 uppercase font-semibold mb-0.5">Job Position</p>
+                <p className="font-semibold text-slate-800 text-sm">{selected.job_title || 'Position'}</p>
+                <p className="text-xs text-slate-500">{selected.company_name || `Ref: #${selected.job_offer_id?.slice(-8)}`}</p>
               </div>
               <div>
                 <p className="text-xs text-slate-400 uppercase font-semibold mb-0.5">Status</p>
                 <StatusBadge status={selected.status} />
               </div>
               <div>
-                <p className="text-xs text-slate-400 uppercase font-semibold mb-0.5">Applied</p>
+                <p className="text-xs text-slate-400 uppercase font-semibold mb-0.5">Applied Date</p>
                 <p className="text-slate-700 text-xs">{selected.applied_at ? new Date(selected.applied_at).toLocaleString() : '—'}</p>
               </div>
             </div>

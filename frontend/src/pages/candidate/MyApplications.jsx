@@ -112,8 +112,15 @@ export default function MyApplications() {
                       #{app.job_offer_id?.slice(-4)}
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-slate-800">Job Reference: {app.job_offer_id?.slice(-10)}</span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-800">
+                          {app.job_title || `Job Offer #${app.job_offer_id?.slice(-8)}`}
+                        </span>
+                        {app.company_name && (
+                          <span className="text-xs text-indigo-600 font-medium bg-indigo-50 px-2 py-0.5 rounded-md">
+                            {app.company_name}
+                          </span>
+                        )}
                         <StatusBadge status={app.status} />
                       </div>
                       <p className="text-xs text-slate-400 mt-0.5">

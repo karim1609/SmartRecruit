@@ -63,8 +63,8 @@ export default function AdminApplications() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 border-b border-slate-200">
               <tr>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">ID</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Job ID</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Candidate</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Job Position</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Status</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Applied</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold text-slate-500 uppercase">Action</th>
@@ -73,8 +73,14 @@ export default function AdminApplications() {
             <tbody className="divide-y divide-slate-100">
               {apps.map(app => (
                 <tr key={app.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 font-mono text-xs text-slate-500">{app.id?.slice(-10)}</td>
-                  <td className="px-4 py-3 font-mono text-xs text-slate-400">{app.job_offer_id?.slice(-10)}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-800 text-xs">{app.candidate_name || `Applicant #${app.candidate_id?.slice(-6)}`}</div>
+                    {app.candidate_email && <div className="text-[11px] text-slate-400 font-mono">{app.candidate_email}</div>}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-800 text-xs">{app.job_title || `Job #${app.job_offer_id?.slice(-6)}`}</div>
+                    {app.company_name && <div className="text-[11px] text-slate-500">{app.company_name}</div>}
+                  </td>
                   <td className="px-4 py-3"><StatusBadge status={app.status} /></td>
                   <td className="px-4 py-3 text-xs text-slate-400">{app.applied_at ? new Date(app.applied_at).toLocaleDateString() : '—'}</td>
                   <td className="px-4 py-3">
