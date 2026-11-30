@@ -251,6 +251,114 @@ def get_candidate_cv_by_id(
     )
 
 
+@router.post("/me/cv/extract-skills")
+async def extract_skills_from_cv(
+    current_user: dict = Depends(require_role("candidate"))
+):
+    """
+    Extract skills from candidate's uploaded CV using CVParsingService,
+    save them to the candidate's skills section in MongoDB, and synchronize Qdrant.
+    """
+    candidate = candidates_collection.find_one({
+        "user_id": current_user["id"]
+    })
+    if not candidate:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Candidate profile not found"
+        )
+
+    cv_path = candidate.get("cv_path")
+    cv_text = candidate.get("cv_text")
+
+    if not cv_path and not cv_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No CV uploaded yet. Please upload your CV first."
+        )
+
+    from app.services.cv_extraction_service import cv_extraction_service
+    from app.services.cv_parsing_service import cv_parsing_service
+    from app.services.embedding_service import embedding_service
+    from app.services.cache_service import cache_service
+
+    # Extract text from disk if not cached in MongoDB
+    if not cv_text and cv_path and os.path.isfile(cv_path):
+        ext_res = cv_extraction_service.extract(cv_path)
+        cv_text = ext_res.get("text", "")
+
+    if not cv_text:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Could not extract text from the attached CV document."
+        )
+
+    # Parse CV using CVParsingService taxonomy
+    parsed = cv_parsing_service.parse(cv_text, filename=candidate.get("cv_filename", "cv.pdf"))
+    parsed_skills = parsed.get("skills", [])
+
+    # Merge with existing skills (avoiding duplicates)
+    existing_skills = set(candidate.get("skills") or [])
+    merged_skills = sorted(list(existing_skills.union(set(parsed_skills))))
+
+    now = datetime.now(timezone.utc)
+    update_data = {
+        "skills": merged_skills,
+        "cv_text": cv_text,
+        "updated_at": now,
+    }
+
+    # Populate experience & education if not already set
+    if not candidate.get("experience") and parsed.get("experience"):
+        update_data["experience"] = parsed["experience"]
+    if not candidate.get("education") and parsed.get("education"):
+        update_data["education"] = parsed["education"]
+
+    candidates_collection.update_one(
+        {"_id": candidate["_id"]},
+        {"$set": update_data}
+    )
+
+    # Re-sync Qdrant vector embedding
+    try:
+        from app.database.qdrant import get_qdrant_client, initialize_qdrant_collection
+        from qdrant_client.http import models as qmodels
+        from app.core.config import settings
+
+        initialize_qdrant_collection()
+        qdrant = get_qdrant_client()
+        coll_name = getattr(settings, "QDRANT_COLLECTION", "candidates")
+        point_id = cv_service._candidate_uuid(candidate["_id"])
+
+        vector = embedding_service.generate_cv_embedding(parsed)
+        payload = {
+            "candidate_id": str(candidate["_id"]),
+            "user_id": str(candidate.get("user_id")),
+            "full_name": candidate.get("full_name"),
+            "skills": merged_skills,
+            "location": candidate.get("location"),
+            "years_of_experience": parsed.get("years_of_experience", 0.0),
+            "has_cv": True,
+            "cv_filename": candidate.get("cv_filename"),
+            "updated_at": now.isoformat(),
+        }
+        qdrant.upsert(
+            collection_name=coll_name,
+            points=[qmodels.PointStruct(id=point_id, vector=vector, payload=payload)]
+        )
+    except Exception as e:
+        logger.warning("Could not update Qdrant point: %s", e)
+
+    cache_service.invalidate_all_matching()
+
+    return {
+        "message": f"Successfully extracted and saved {len(parsed_skills)} skills from CV",
+        "extracted_skills": parsed_skills,
+        "all_skills": merged_skills,
+        "count": len(merged_skills)
+    }
+
+
 @router.delete("/me/cv", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_candidate_cv(
     current_user: dict = Depends(require_role("candidate"))

@@ -17,4 +17,6 @@ export const downloadCandidateCV = () =>
 export const downloadCandidateCVById = (candidateId) =>
   api.get(`/candidates/${candidateId}/cv`, { responseType: 'blob' })
 
+export const extractSkillsFromCV = () => api.post('/candidates/me/cv/extract-skills')
+
 export const deleteCandidateCV = () => api.delete('/candidates/me/cv')

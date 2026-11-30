@@ -5,6 +5,7 @@ import {
   uploadCandidateCV,
   downloadCandidateCV,
   deleteCandidateCV,
+  extractSkillsFromCV,
 } from '../../api/candidates'
 import Loading from '../../components/common/Loading'
 import ErrorMessage from '../../components/common/ErrorMessage'
@@ -24,6 +25,7 @@ export default function CandidateProfile() {
   const [saving, setSaving] = useState(false)
   const [uploadingCV, setUploadingCV] = useState(false)
   const [downloadingCV, setDownloadingCV] = useState(false)
+  const [extractingSkills, setExtractingSkills] = useState(false)
   const [selectedCVFile, setSelectedCVFile] = useState(null)
   const fileInputRef = useRef(null)
   const [error, setError] = useState('')
@@ -144,14 +146,32 @@ export default function CandidateProfile() {
     setUploadingCV(true)
     try {
       const res = await uploadCandidateCV(selectedCVFile)
-      toast.success(res.data?.message || 'CV uploaded successfully!')
+      const count = res.data?.parsed_skills?.length || 0
+      toast.success(
+        count > 0
+          ? `CV uploaded! Auto-extracted and saved ${count} skills to your profile.`
+          : (res.data?.message || 'CV uploaded successfully!')
+      )
       setSelectedCVFile(null)
       if (fileInputRef.current) fileInputRef.current.value = ''
-      load()
+      await load()
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to upload CV.')
     } finally {
       setUploadingCV(false)
+    }
+  }
+
+  const handleExtractSkills = async () => {
+    setExtractingSkills(true)
+    try {
+      const res = await extractSkillsFromCV()
+      toast.success(res.data?.message || 'Skills extracted and saved to your profile!')
+      await load()
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to extract skills from CV.')
+    } finally {
+      setExtractingSkills(false)
     }
   }
 
@@ -224,6 +244,16 @@ export default function CandidateProfile() {
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleExtractSkills}
+                disabled={extractingSkills}
+                className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 text-indigo-700 bg-indigo-50/80 hover:bg-indigo-100 border-indigo-200"
+                title="Extract and auto-fill skills from this CV into your profile"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                {extractingSkills ? 'Extracting...' : 'Extract Skills'}
+              </button>
               <button type="button" onClick={handleCVDownload} disabled={downloadingCV} className="btn-secondary text-xs py-1.5 px-3">
                 <Download className="w-3.5 h-3.5 text-slate-600" />
                 {downloadingCV ? 'Downloading...' : 'Download'}
@@ -309,9 +339,26 @@ export default function CandidateProfile() {
 
         {/* Skills chips */}
         <section className="card p-5 sm:p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 bg-slate-100 rounded-md text-slate-500"><Sparkles className="w-4 h-4" /></div>
-            <h2 className="text-[15px] font-semibold text-slate-900">Skills</h2>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 bg-slate-100 rounded-md text-slate-500"><Sparkles className="w-4 h-4" /></div>
+              <div>
+                <h2 className="text-[15px] font-semibold text-slate-900">Skills ({form.skills.length})</h2>
+                <p className="text-[11px] text-slate-500">Auto-extracted from your CV or added manually</p>
+              </div>
+            </div>
+            {profile?.cv_filename && (
+              <button
+                type="button"
+                onClick={handleExtractSkills}
+                disabled={extractingSkills}
+                className="btn-secondary text-xs py-1 px-2.5 flex items-center gap-1.5 text-indigo-700 bg-indigo-50/80 hover:bg-indigo-100 border-indigo-200"
+                title="Re-extract skills from your attached CV document"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                {extractingSkills ? 'Extracting...' : 'Sync from CV'}
+              </button>
+            )}
           </div>
           <div className="flex flex-wrap gap-1.5">
             {form.skills.length === 0 && <p className="text-xs text-slate-500">No skills added yet.</p>}
