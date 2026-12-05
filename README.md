@@ -3,7 +3,7 @@
 <div align="center">
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
-[![React](https://img.shields.io/badge/React-19-61DAFB.svg?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
+[![React](https://img.shields.io/badge/React-18-61DAFB.svg?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
 [![TailwindCSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38B2AC.svg?style=for-the-badge&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com)
 [![Qdrant](https://img.shields.io/badge/Qdrant-Vector_DB-DC2626.svg?style=for-the-badge&logo=qdrant&logoColor=white)](https://qdrant.tech)
@@ -13,7 +13,7 @@
 
 **SmartRecruit** is an enterprise-grade applicant tracking and intelligent matching platform designed to streamline the end-to-end hiring cycle. Combining multi-tenant recruitment management with modern semantic search vectors, it automatically extracts, parses, embeds, and ranks candidates against job requirements with sub-second latency.
 
-[Key Features](#-key-features) • [System Architecture](#-system-architecture) • [AI Matching Engine](#-ai-matching-engine) • [Quickstart (Docker)](#-quickstart-with-docker) • [API Documentation](#-api-documentation) • [Testing](#-testing--quality-assurance)
+[Key Features](#-key-features) • [System Architecture](#-system-architecture) • [Backend Services Architecture](#-backend-services-architecture) • [AI Matching Engine](#-ai-matching-engine) • [Quickstart (Docker)](#-quickstart-with-docker) • [API Documentation](#-api-documentation) • [Testing](#-testing--quality-assurance)
 
 </div>
 
@@ -54,28 +54,72 @@ SmartRecruit is built on a decoupled, microservices-oriented architecture orches
 
 ```mermaid
 flowchart TD
-    Client["Client Browser\n(Desktop & Mobile)"] -->|Port 3000| Nginx["Nginx Reverse Proxy\n(React SPA + Static Cache)"]
+    Client["Client Browser\n(Desktop & Mobile)"] -->|Port 3000| Nginx["Nginx Reverse Proxy\n(SPA Routing + Static Cache)"]
     
-    subgraph Frontend["Frontend Client (React 19 + Vite)"]
-        UI["Tailwind CSS UI\nB2B Enterprise Design System"]
-        Axios["Axios Interceptor\nJWT Auth & Error Handling"]
+    subgraph Frontend["Frontend Client (React 18 + Vite 6)"]
+        UI["Tailwind CSS UI\nRole-Guarded SPA Routes"]
+        Axios["Axios Interceptor\nJWT Bearer & 401 Handling"]
     end
     
-    Nginx -->|/api/* Requests| Backend["FastAPI Backend Service\n(Python 3.12 Uvicorn)"]
-    Nginx -->|Client Routes| UI
+    Nginx -->|"/auth, /candidates, /matching,\n/job-offers, /applications, ..."| Backend["FastAPI Backend Service\n(Python 3.12 Uvicorn :8000)"]
+    Nginx -->|"SPA Routes (/admin, /candidate,\n/recruiter, /login)"| UI
     
-    subgraph Storage & Intelligence["Data & AI Infrastructure"]
+    subgraph Services["Backend Service Layer (backend/app/services/)"]
+        AuthFlow["AuthService + VerificationService\n+ EmailService"]
+        CVFlow["CVService -> DocumentExtractionService\n-> CVParsingService -> EmbeddingService"]
+        MatchFlow["MatchingService -> EmbeddingService\n+ CacheService"]
+    end
+    
+    Backend --> Services
+    
+    subgraph Storage["Data, AI & External Infrastructure"]
         MongoDB[("MongoDB 8.0\nPrimary Datastore")]
         Qdrant[("Qdrant Vector DB\n384-d Cosine Embeddings")]
-        Redis[("Redis 7.0\nCache & Session Store")]
-        Mailpit[("Mailpit / SMTP\nEmail Verification")]
+        Redis[("Redis 7.0\nMatching Cache & OTP Lua")]
+        Disk[("Uploads Volume\n/app/uploads/cvs/")]
+        Mailpit[("Mailpit / SMTP\nTransactional Emails")]
     end
     
-    Backend -->|CRUD & Relations| MongoDB
-    Backend -->|Vector Search & Upsert| Qdrant
-    Backend -->|Result Caching & Token TTL| Redis
-    Backend -->|Transactional Notifications| Mailpit
+    AuthFlow -->|Users & Profiles| MongoDB
+    AuthFlow -->|OTP Hash & Cooldown| Redis
+    AuthFlow -->|Verification Email| Mailpit
+    CVFlow -->|Profile, Skills & Raw Text| MongoDB
+    CVFlow -->|UUIDv5 Vectors| Qdrant
+    CVFlow -->|Original CV Files| Disk
+    CVFlow -->|Invalidate matching:*| Redis
+    MatchFlow -->|Check / Store Top-K| Redis
+    MatchFlow -->|Cosine Vector Search| Qdrant
+    MatchFlow -->|Hydrate Profiles & Fallback| MongoDB
 ```
+
+---
+
+## 🧩 Backend Services Architecture
+
+All core business logic resides in [`backend/app/services/`](backend/app/services/) and is cleanly decoupled from FastAPI route controllers. This dependency map serves as a complete reference for system and sequence diagrams:
+
+### 1. Service Inventory & Responsibilities
+
+| Service Module | Primary Class / Singleton | Core Responsibilities | Dependencies & Storage Targets |
+|---|---|---|---|
+| **`auth_service.py`** | `AuthService` (`auth_service`) | Registers users with rollback on failure, creates empty `candidate`/`recruiter` profiles, enforces `is_active` & `is_verified`, verifies email codes, issues HS256 JWT tokens. | MongoDB (`users`, `candidates`, `recruiters`), `verification_service`, `email_service`, `core.security` (Argon2 + PyJWT) |
+| **`verification_service.py`** | `VerificationService` (`verification_service`) | Generates cryptographically secure 6-digit OTP codes, HMAC-SHA256 hashes (`SECRET_KEY` + email), enforces resend cooldowns, executes atomic Redis Lua check (`VERIFY_LUA`) with max attempt limits. | Redis (`verify:code:*`, `verify:attempts:*`, `verify:cooldown:*`) |
+| **`email_service.py`** | `EmailService` (`email_service`) | Renders HTML templates via Jinja2 (`verification_code.html`, `application_confirmation.html`, `test_email.html`), embeds inline CID logo, sends async multipart emails. | `aiosmtplib` -> SMTP / Mailpit (`:1025`) |
+| **`cv_service.py`** | `CVService` (`cv_service`) | **Central CV orchestrator**: executes `process_and_save_candidate_cv` (extract -> parse -> save to disk -> embed -> Qdrant upsert -> MongoDB update with strict skills replacement -> cache invalidation), `delete_candidate_cv`, and startup batch `sync_and_index_all_candidates`. | `DocumentExtractionService`, `CVParsingService`, `EmbeddingService`, `CacheService`, Local Disk (`/app/uploads/cvs/`), Qdrant, MongoDB (`candidates`) |
+| **`document_extraction_service.py`** | `DocumentExtractionService` (`document_extraction_service`) | Validates file size (10 MB max), extensions, and magic bytes; extracts and normalizes text from PDF (`PyMuPDF`), DOCX (`python-docx`), TXT (multi-encoding fallback), and DOC (LibreOffice conversion). | Local/uploaded file streams, `PyMuPDF`, `python-docx` |
+| **`cv_extraction_service.py`** | `CVExtractionService` (`cv_extraction_service`) | Standardized interface alias re-exporting `DocumentExtractionService` and extraction exceptions. | `document_extraction_service.py` |
+| **`cv_parsing_service.py`** | `CVParsingService` (`cv_parsing_service`) | Deterministic bilingual (EN/FR) parser: segments CV sections, extracts contact info, summary, technical/soft skills taxonomy, work experience, education, certifications, languages, projects, and `years_of_experience`. | Pure Python regex & taxonomy dictionaries (`TECHNICAL_SKILLS_TAXONOMY`, `SOFT_SKILLS_LIST`) |
+| **`embedding_service.py`** | `EmbeddingService` (`embedding_service`) | Thread-safely lazy-loads `sentence-transformers/all-MiniLM-L6-v2`; formats CV dictionaries (`generate_cv_embedding`) and job offers (`generate_job_embedding`) into L2-normalized **384-d** vectors (8,000-char cap). | `sentence-transformers` (Hugging Face model inference) |
+| **`matching_service.py`** | `MatchingService` (`matching_service`) | Runs `match_candidates_for_job`: checks Redis cache -> encodes job -> searches Qdrant (`candidates` collection, auto-indexing if empty) -> hydrates MongoDB candidates & user emails -> computes weighted score + eligibility -> caches Top-K. Falls back to MongoDB skill matching if Qdrant fails. | `EmbeddingService`, `CacheService`, Qdrant, MongoDB (`candidates`, `users`), `CVService` (lazy auto-sync) |
+| **`cache_service.py`** | `CacheService` (`cache_service`) | Wraps Redis JSON serialization (`CacheJSONEncoder` for dates/sets) with 3600s default TTL and `SCAN`-based wildcard invalidation (`invalidate_job_matching`, `invalidate_all_matching`). Gracefully degrades if Redis is offline. | Redis (`matching:job:{id}:top:{k}`) |
+
+### 2. Route-to-Service Wiring
+
+- **Auth Routes (`/auth/*`)** → `auth_service` → `verification_service` + `email_service` + MongoDB
+- **Candidate Routes (`/candidates/me/cv`, `DELETE /candidates/me/cv`)** → `cv_service` → extraction + parsing + disk + embedding + Qdrant + MongoDB + `cache_service`
+- **Candidate Skill Sync (`POST /candidates/me/cv/extract-skills`)** → `cv_extraction_service` + `cv_parsing_service` + `embedding_service` + MongoDB + Qdrant + `cache_service`
+- **Matching Routes (`/matching/job/{id}`, `/matching/health`)** → `cache_service` + `matching_service` → `embedding_service` + Qdrant + MongoDB
+- **Application Routes (`POST /applications/`)** → MongoDB + `BackgroundTasks` → `email_service.send_application_confirmation`
 
 ---
 
@@ -87,26 +131,27 @@ $$\text{Overall Score} = \left( w_{\text{semantic}} \cdot S_{\text{cosine}} \rig
 
 Where:
 - **$w_{\text{semantic}} = 0.50$**: Normalized cosine similarity between job vector and candidate CV vector retrieved from Qdrant.
-- **$w_{\text{skills}} = 0.30$**: Jaccard-weighted overlap ratio between job required skills and candidate parsed skills.
-- **$w_{\text{experience}} = 0.20$**: Linear piecewise ratio comparing candidate experience years against the required minimum.
+- **$w_{\text{skills}} = 0.30$**: Required-skill coverage ratio (`|matched_skills| / |required_skills|`, matching exact or substring skill names case-insensitively).
+- **$w_{\text{experience}} = 0.20$**: Linear ratio comparing candidate experience years against the required minimum (`min(1.0, candidate_years / min_experience)`).
 
 ```text
-[ Uploaded CV (PDF/DOCX) ]
+[ Uploaded CV (PDF/DOCX/TXT/DOC) ]
            │
            ▼
-[ CVExtractionService ] ────────► Normalized Clean Text
+[ CVService (Orchestrator) ]
+   ├──► [ DocumentExtractionService ] ──► Normalized Clean Text
+   ├──► [ CVParsingService ]          ──► Skills, Exp Years, Education, Contact
+   ├──► [ Disk Volume ]               ──► /app/uploads/cvs/profile_<id>_<uuid>_<name>
+   ├──► [ EmbeddingService ]          ──► 384-dimensional Dense Vector
+   ├──► [ Qdrant Collection ]         ──► Upsert Point (ID: UUIDv5)
+   ├──► [ MongoDB candidates ]        ──► Replace skills + Save parsed metadata
+   └──► [ CacheService ]              ──► Invalidate matching:* keys in Redis
            │
            ▼
-[ CVParsingService ]   ────────► Skills, Years Exp, Education, Contact
-           │
-           ▼
-[ EmbeddingService ]   ────────► 384-dimensional Dense Vector
-           │
-           ▼
-[ Qdrant Collection ]  ────────► Upsert Point (ID: UUIDv5)
-           │
-           ▼
-[ MatchingService ]    ────────► Fast Cosine Search + Skills & Seniority Re-ranking
+[ MatchingService ]
+   ├──► 1. Check CacheService (Redis HIT/MISS)
+   ├──► 2. Generate Job Embedding + Query Qdrant (auto-sync if empty / DB fallback on error)
+   └──► 3. Hydrate MongoDB + Rank (50/30/20 + eligibility notes) ──► Cache Top-K in Redis
 ```
 
 > **High-Availability Fallback:** If Qdrant is temporarily offline or undergoing re-indexing, the engine automatically degrades gracefully to direct MongoDB keyword and skill compatibility scoring without interrupting recruiter workflows.
@@ -118,10 +163,10 @@ Where:
 | Layer | Technologies | Key Highlights |
 |---|---|---|
 | **Backend API** | Python 3.12, FastAPI, Pydantic v2 | High-throughput asynchronous endpoints, strict typing |
-| **Frontend SPA** | React 19, Vite 6, Tailwind CSS | Information-dense B2B SaaS interface, Lucide React, Recharts |
+| **Frontend SPA** | React 18, Vite 6, Tailwind CSS | Information-dense B2B SaaS interface, Lucide React, Recharts |
 | **Vector Store** | Qdrant v1.15.3 | High-dimensional similarity search, Cosine distance indexing |
 | **Embeddings** | Hugging Face Sentence Transformers | `sentence-transformers/all-MiniLM-L6-v2` (384 dimensions) |
-| **Primary Database**| MongoDB 8.0 (Motor / PyMongo) | Document storage for users, candidates, jobs, applications |
+| **Primary Database**| MongoDB 8.0 (PyMongo) | Document storage for users, candidates, jobs, applications |
 | **Cache & Sessions**| Redis 7.0 (Alpine) | Invalidation-aware matching cache with 1-hour TTL |
 | **Document Parser** | PyMuPDF (fitz), python-docx | High-speed PDF/DOCX byte stream parsing and text extraction |
 | **Security** | Argon2id, PyJWT, aiosmtplib | Industry-standard password hashing, stateless tokens, 2FA code |
@@ -212,13 +257,14 @@ FastAPI provides self-documenting interactive API documentation:
 | **AI Matching** | `/matching/job/{id}` | Recruiter, Admin | Query top-K matched candidates with affinity scores |
 | | `/matching/health` | Recruiter, Admin | Inspect status of Qdrant and Redis connections |
 | **Candidates** | `/candidates/me` | Candidate | Retrieve/update candidate profile & skills |
-| | `/candidates/me/cv` | Candidate | Upload, preview, or delete candidate CV document |
+| | `/candidates/me/cv` | Candidate | Upload, download, or delete candidate CV document |
+| | `/candidates/me/cv/extract-skills` | Candidate | Re-extract skills from attached CV into profile & Qdrant |
 | | `/candidates/{id}/cv` | Recruiter, Admin | Download candidate's resume directly from matching |
 | **Job Offers** | `/job-offers/` | Public / Auth | List active openings, search by location & skill |
 | | `/job-offers/` | Recruiter | Post new job offers with skill requirements |
 | **Applications** | `/applications/` | Candidate | Submit application with profile or custom CV |
 | | `/applications/received` | Recruiter | Review all submissions for company vacancies |
-| | `/applications/{id}/status`| Recruiter | Update stage (*pending*, *reviewing*, *accepted*, *rejected*) |
+| | `/applications/{id}` | Recruiter / Candidate | Update stage (*pending*, *reviewing*, *accepted*, *rejected*) or withdraw |
 | **Dashboard** | `/dashboard/` | Authenticated | Role-adaptive metrics, pipelines, and recommendations |
 
 ---
@@ -235,14 +281,17 @@ SmartRecruit/
 │   │   ├── models/                # Pydantic schemas (User, Candidate, Job, Application)
 │   │   ├── routes/                # FastAPI router endpoints
 │   │   └── services/              # Business logic & AI pipelines
-│   │       ├── cv_extraction_service.py   # Document text extractor (PDF, DOCX, TXT)
-│   │       ├── cv_parsing_service.py      # Bilingual deterministic CV parser
-│   │       ├── embedding_service.py       # SentenceTransformers 384-d dense embeddings
-│   │       ├── cv_service.py              # Orchestration & Qdrant candidate indexer
-│   │       ├── matching_service.py        # Composite AI ranking & fallback engine
-│   │       ├── cache_service.py           # Redis JSON caching & invalidator
-│   │       ├── email_service.py           # aiosmtplib HTML email dispatcher
-│   │       └── verification_service.py    # 2FA 6-digit code lifecycle
+│   │       ├── __init__.py                    # Exports all services, singletons & exceptions
+│   │       ├── auth_service.py                # Registration, login, verification & JWT issuance
+│   │       ├── verification_service.py        # Redis HMAC-SHA256 6-digit OTP & Lua validation
+│   │       ├── email_service.py               # Jinja2 templates & aiosmtplib async dispatcher
+│   │       ├── cv_service.py                  # Central CV orchestrator & Qdrant sync
+│   │       ├── document_extraction_service.py # Core text extractor (PDF, DOCX, DOC, TXT)
+│   │       ├── cv_extraction_service.py       # Standardized alias wrapper for extraction service
+│   │       ├── cv_parsing_service.py          # Bilingual (EN/FR) deterministic CV parser
+│   │       ├── embedding_service.py           # SentenceTransformers 384-d dense embeddings
+│   │       ├── matching_service.py            # Composite 50/30/20 ranking & DB fallback
+│   │       └── cache_service.py               # Redis JSON caching & wildcard invalidator
 │   ├── scripts/
 │   │   └── seed_demo_data.py      # Automated generator of candidates & PDF CVs
 │   ├── tests/                     # 56 Pytest unit and integration test suites
@@ -269,7 +318,7 @@ SmartRecruit/
 
 - **Non-Root Containers:** Backend and frontend images run under restricted unprivileged service accounts (`appuser`).
 - **Secret Separation:** Sensitive credentials (database passwords, JWT secret keys, API tokens) are strictly externalized via environment variables.
-- **Relative Proxy Isolation:** Frontend JavaScript interacts solely with relative endpoints (`/api/...`), preventing exposure of internal Docker service hostnames to the client browser.
+- **Reverse Proxy Isolation:** Nginx proxies only designated backend route prefixes (`/auth`, `/candidates`, `/matching`, etc.) to the backend service and handles SPA routes directly, preventing exposure of internal Docker service hostnames to the client browser.
 - **Document Sanitation:** All uploaded CV files are validated by magic byte signatures and file extension constraints, sanitized against path traversal attacks, and isolated within dedicated volume mounts.
 
 ---
