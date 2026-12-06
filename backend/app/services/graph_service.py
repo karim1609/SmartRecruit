@@ -145,13 +145,20 @@ class GraphService:
                     nv = " ".join(str(v).strip().lower().split())
                     if nk and nv:
                         aliases[nk] = nv
+                seen_edges: dict[tuple[str, str], float] = {}
                 for edge in raw.get("relations") or []:
                     src = self._normalize_with_aliases(str(edge.get("source", "")), aliases)
                     tgt = self._normalize_with_aliases(str(edge.get("target", "")), aliases)
                     weight = float(edge.get("weight", 0.5))
                     weight = max(0.0, min(1.0, weight))
                     if src and tgt and src != tgt:
-                        relations.append({"source": src, "target": tgt, "weight": weight})
+                        # Canonical undirected pair ordering prevents reverse-duplicate edges
+                        pair = (src, tgt) if src < tgt else (tgt, src)
+                        seen_edges[pair] = max(seen_edges.get(pair, 0.0), weight)
+                relations = [
+                    {"source": s, "target": t, "weight": w}
+                    for (s, t), w in seen_edges.items()
+                ]
         except Exception as exc:
             logger.warning("Failed to load skill ontology from %s: %s", self.ontology_path, exc)
 
@@ -230,13 +237,12 @@ class GraphService:
                 for stmt in self.CONSTRAINTS_CYPHER:
                     session.run(stmt)
 
-                rec = session.run("MATCH ()-[r:RELATED_TO]-() RETURN count(r) AS cnt").single()
-                edge_count = int(rec["cnt"]) if rec else 0
-                if edge_count == 0 and relations:
+                if relations:
+                    # Idempotent MERGE adds any new ontology edges without duplicating existing ones
                     session.execute_write(
                         lambda tx: tx.run(self.SEED_ONTOLOGY_CYPHER, edges=relations)
                     )
-                    logger.info("Seeded Neo4j skill ontology with %d edges.", len(relations))
+                    logger.info("Synchronized %d Neo4j skill ontology edges.", len(relations))
             return True
         except Exception as exc:
             logger.warning("Neo4j ensure_schema failed: %s", exc)

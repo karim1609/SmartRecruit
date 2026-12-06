@@ -80,17 +80,37 @@ def test_ensure_schema_creates_constraints_and_seeds_when_empty(graph_svc):
         assert any(e["source"] == "react" and e["target"] == "vue.js" and e["weight"] == 0.6 for e in seeded_edges)
 
 
-def test_ensure_schema_skips_seeding_when_already_populated(graph_svc):
+def test_ensure_schema_is_idempotent_and_deduplicates_reverse_edges(tmp_path):
+    ontology_file = tmp_path / "ontology.json"
+    ontology_file.write_text(
+        """
+        {
+          "aliases": {"reactjs": "react", "vuejs": "vue.js"},
+          "relations": [
+            {"source": "ReactJS", "target": "VueJS", "weight": 0.5},
+            {"source": "vue.js", "target": "react", "weight": 0.6}
+          ]
+        }
+        """,
+        encoding="utf-8",
+    )
+    svc = GraphService(ontology_path=ontology_file)
+
     session = MagicMock()
-    session.run.return_value.single.return_value = {"cnt": 42}
+    tx = MagicMock()
+    session.execute_write.side_effect = lambda fn: fn(tx)
     driver = _make_mock_driver(session)
 
     with patch("app.services.graph_service.settings") as mock_settings, \
          patch("app.services.graph_service.get_neo4j_driver", return_value=driver):
         mock_settings.NEO4J_ENABLED = True
 
-        assert graph_svc.ensure_schema() is True
-        session.execute_write.assert_not_called()
+        # Calling ensure_schema twice uses MERGE idempotently and deduplicates reverse edges
+        assert svc.ensure_schema() is True
+        assert svc.ensure_schema() is True
+        assert tx.run.call_count == 2
+        edges = tx.run.call_args.kwargs["edges"]
+        assert edges == [{"source": "react", "target": "vue.js", "weight": 0.6}]
 
 
 def test_upsert_candidate_strictly_replaces_skills_in_one_transaction(graph_svc):
@@ -197,6 +217,54 @@ def test_graph_scores_single_query_depth_0_1_2_and_no_inflation(graph_svc):
             {"required": "react", "via": "vue.js", "depth": 1, "weight": 0.6, "credit": 0.36}
         ]
         assert scores["c2"]["missing"] == ["docker", "aws"]
+
+
+def test_direct_match_overrides_d1_d2_and_cycles_cannot_inflate_score(graph_svc):
+    """Direct match = 1.0 (ignores d1/d2); multiple depth-2 paths stay 0.3; unknown/missing = 0.0."""
+    session = MagicMock()
+    session.run.return_value = [
+        # c1: direct react WITH also d1 & d2 matches -> must score 1.0 only, not > 1.0
+        {
+            "cid": "c1",
+            "req": "react",
+            "is_direct": True,
+            "d1_matches": [{"via": "vue.js", "weight": 0.6}],
+            "d2_matches": [{"via": "angular"}],
+        },
+        # c1: multiple depth-2 paths for docker -> must score exactly 0.3
+        {
+            "cid": "c1",
+            "req": "docker",
+            "is_direct": False,
+            "d1_matches": [],
+            "d2_matches": [{"via": "helm"}, {"via": "ci/cd"}, {"via": "terraform"}],
+        },
+        # c1: unknown skill not in ontology
+        {"cid": "c1", "req": "obscure_skill", "is_direct": False, "d1_matches": [], "d2_matches": []},
+        # missing_cand: not in Neo4j at all -> 0.0 across all skills
+        {"cid": "missing_cand", "req": "react", "is_direct": False, "d1_matches": [], "d2_matches": []},
+        {"cid": "missing_cand", "req": "docker", "is_direct": False, "d1_matches": [], "d2_matches": []},
+        {"cid": "missing_cand", "req": "obscure_skill", "is_direct": False, "d1_matches": [], "d2_matches": []},
+    ]
+    driver = _make_mock_driver(session)
+
+    with patch("app.services.graph_service.settings") as mock_settings, \
+         patch("app.services.graph_service.get_neo4j_driver", return_value=driver):
+        mock_settings.NEO4J_ENABLED = True
+
+        scores = graph_svc.graph_scores(["React", "Docker", "Obscure_Skill"], ["c1", "missing_cand"])
+
+        # c1: (1.0 + 0.3 + 0.0) / 3 = 0.4333 -> 43.33%
+        assert scores["c1"]["score"] == pytest.approx(0.4333, abs=1e-4)
+        assert scores["c1"]["score_pct"] == pytest.approx(43.33, abs=0.01)
+        assert scores["c1"]["direct"] == ["react"]
+        assert scores["c1"]["related"] == [{"required": "docker", "via": "ci/cd", "depth": 2, "credit": 0.3}]
+        assert scores["c1"]["missing"] == ["obscure_skill"]
+
+        # missing_cand: 0.0 / 0.0%
+        assert scores["missing_cand"]["score"] == 0.0
+        assert scores["missing_cand"]["score_pct"] == 0.0
+        assert scores["missing_cand"]["missing"] == ["react", "docker", "obscure_skill"]
 
 
 def test_graceful_degradation_when_driver_raises(graph_svc):
