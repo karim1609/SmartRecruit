@@ -49,6 +49,18 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         import logging
         logging.getLogger(__name__).warning("Redis ping on startup failed: %s", exc)
+
+    # Optionally initialize Neo4j skill graph schema and backfill if empty
+    try:
+        from app.services.graph_service import graph_service
+        if graph_service.is_enabled():
+            graph_service.ensure_schema()
+            stats = graph_service.get_stats()
+            if stats.get("reachable") and stats.get("candidates", 0) == 0:
+                graph_service.sync_all_from_mongo()
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("Neo4j graph init on startup failed: %s", exc)
     yield
 
     # Shutdown

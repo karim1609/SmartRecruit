@@ -290,6 +290,19 @@ async def extract_skills_from_cv(
     except Exception as e:
         logger.warning("Could not update Qdrant point: %s", e)
 
+    try:
+        from app.database.neo4j_client import run_neo4j
+        from app.services.graph_service import graph_service
+
+        await run_neo4j(
+            graph_service.upsert_candidate,
+            str(candidate["_id"]),
+            parsed_skills,
+            roles=update_data.get("experience", candidate.get("experience") or []),
+        )
+    except Exception as exc:
+        logger.warning("Non-blocking Neo4j upsert failed during extract-skills: %s", exc)
+
     cache_service.invalidate_all_matching()
 
     return {

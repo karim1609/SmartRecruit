@@ -22,6 +22,7 @@ from qdrant_client.http import models as qmodels
 
 from app.core.config import settings
 from app.database.connection import candidates_collection
+from app.database.neo4j_client import run_neo4j
 from app.database.qdrant import get_qdrant_client, initialize_qdrant_collection
 from app.services.cache_service import cache_service
 from app.services.cv_extraction_service import (
@@ -31,6 +32,7 @@ from app.services.cv_extraction_service import (
 )
 from app.services.cv_parsing_service import CVParsingService, cv_parsing_service
 from app.services.embedding_service import EmbeddingService, embedding_service
+from app.services.graph_service import graph_service
 
 logger = logging.getLogger(__name__)
 
@@ -209,6 +211,17 @@ class CVService:
             {"$set": update_fields},
         )
 
+        # 7b. Sync optional Neo4j skill graph (non-blocking on failure)
+        try:
+            await run_neo4j(
+                graph_service.upsert_candidate,
+                str(oid),
+                parsed_skills,
+                roles=update_fields.get("experience", candidate.get("experience") or []),
+            )
+        except Exception as exc:
+            logger.warning("Non-blocking Neo4j upsert failed for candidate %s: %s", oid, exc)
+
         # 8. Invalidate matching cache
         cache_service.invalidate_all_matching()
 
@@ -269,7 +282,13 @@ class CVService:
             }},
         )
 
-        # 4. Invalidate matching cache
+        # 4. Remove from optional Neo4j skill graph (non-blocking)
+        try:
+            await run_neo4j(graph_service.delete_candidate, str(oid))
+        except Exception as exc:
+            logger.warning("Non-blocking Neo4j delete failed for candidate %s: %s", oid, exc)
+
+        # 5. Invalidate matching cache
         cache_service.invalidate_all_matching()
         return True
 
@@ -336,6 +355,12 @@ class CVService:
             qdrant.upsert(collection_name=collection_name, points=points)
             cache_service.invalidate_all_matching()
             logger.info("Successfully indexed %d candidates into Qdrant collection '%s'.", len(points), collection_name)
+
+        if graph_service.is_enabled():
+            try:
+                graph_service.sync_all_from_mongo()
+            except Exception as exc:
+                logger.warning("Non-blocking Neo4j sync_all_from_mongo failed: %s", exc)
 
         return indexed_count
 
