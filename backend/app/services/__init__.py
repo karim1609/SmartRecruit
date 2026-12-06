@@ -47,6 +47,7 @@ from app.services.embedding_service import (
     EmbeddingServiceError,
     embedding_service,
 )
+from app.services.graph_service import GraphService, graph_service
 from app.services.matching_service import (
     MatchingService,
     MatchingServiceError,
@@ -84,6 +85,9 @@ __all__ = [
     "EmbeddingService",
     "EmbeddingServiceError",
     "embedding_service",
+    # Skill Graph (Neo4j)
+    "GraphService",
+    "graph_service",
     # Cache
     "CacheService",
     "cache_service",
