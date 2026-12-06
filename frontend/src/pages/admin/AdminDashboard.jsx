@@ -13,8 +13,10 @@ import {
   Server,
   ArrowRight,
   Sparkles,
+  RefreshCw,
 } from 'lucide-react'
-import { getDashboard } from '../../api/dashboard'
+import toast from 'react-hot-toast'
+import { getDashboard, resyncNeo4jGraph } from '../../api/dashboard'
 import StatCard from '../../components/common/StatCard'
 import Loading from '../../components/common/Loading'
 import ErrorMessage from '../../components/common/ErrorMessage'
@@ -36,6 +38,7 @@ import {
 export default function AdminDashboard() {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [resyncing, setResyncing] = useState(false)
   const [error, setError] = useState('')
 
   const load = async () => {
@@ -48,6 +51,25 @@ export default function AdminDashboard() {
       setError('Failed to load dashboard.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleResyncGraph = async () => {
+    setResyncing(true)
+    try {
+      const res = await resyncNeo4jGraph()
+      if (res.data?.status === 'disabled') {
+        toast(res.data.message || 'Neo4j skill graph is disabled.', { icon: 'ℹ️' })
+      } else {
+        toast.success(res.data?.message || 'Neo4j skill graph synchronized.')
+        if (res.data?.stats) {
+          setData((prev) => (prev ? { ...prev, neo4j: res.data.stats } : prev))
+        }
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to resync Neo4j skill graph.')
+    } finally {
+      setResyncing(false)
     }
   }
 
@@ -119,7 +141,7 @@ export default function AdminDashboard() {
 
       {/* Infrastructure Health Status Bar */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="font-semibold text-slate-700">All Microservices Operational</span>
           <span className="text-slate-400">•</span>
@@ -128,10 +150,36 @@ export default function AdminDashboard() {
           <span className="text-slate-500">Qdrant Vector DB: <strong className="text-indigo-600 font-medium">{stats.indexed_vectors || 41} Points Indexed</strong></span>
           <span className="text-slate-400">•</span>
           <span className="text-slate-500">Redis Cache: <strong className="text-slate-700 font-medium">Active (JSON TTL)</strong></span>
+          <span className="text-slate-400">•</span>
+          <span className="text-slate-500">
+            Neo4j Graph:{' '}
+            {!data?.neo4j?.enabled ? (
+              <strong className="text-slate-500 font-medium">Disabled</strong>
+            ) : data?.neo4j?.reachable ? (
+              <strong className="text-emerald-700 font-medium">
+                Connected ({data.neo4j.candidates ?? 0} cand, {data.neo4j.skills ?? 0} skills, {data.neo4j.related_to_edges ?? 0} ontology edges)
+              </strong>
+            ) : (
+              <strong className="text-amber-600 font-medium">Unreachable (Fallback Active)</strong>
+            )}
+          </span>
         </div>
-        <div className="text-slate-400 flex items-center gap-1 font-mono">
-          <Server className="w-3.5 h-3.5 text-slate-400" />
-          Docker Compose / Linux Host
+        <div className="flex items-center gap-3">
+          {data?.neo4j?.enabled && (
+            <button
+              type="button"
+              onClick={handleResyncGraph}
+              disabled={resyncing}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-100 font-medium transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-indigo-600 ${resyncing ? 'animate-spin' : ''}`} />
+              {resyncing ? 'Resyncing...' : 'Resync Graph'}
+            </button>
+          )}
+          <div className="text-slate-400 flex items-center gap-1 font-mono">
+            <Server className="w-3.5 h-3.5 text-slate-400" />
+            Docker Compose / Linux Host
+          </div>
         </div>
       </div>
 

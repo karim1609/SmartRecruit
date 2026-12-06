@@ -243,9 +243,16 @@ export default function Matching() {
                 Found {results.total_matches} candidate{results.total_matches > 1 ? 's' : ''} ranked by composite compatibility
               </p>
             </div>
-            <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full">
-              Top {results.matches?.length || 0} displayed
-            </span>
+            <div className="flex items-center gap-2">
+              {results.scoring_mode === 'composite_4' && (
+                <span className="text-xs font-semibold px-2.5 py-1 bg-violet-50 text-violet-700 border border-violet-200 rounded-full">
+                  Hybrid + Skill Graph
+                </span>
+              )}
+              <span className="text-xs font-semibold px-2.5 py-1 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-full">
+                Top {results.matches?.length || 0} displayed
+              </span>
+            </div>
           </div>
 
           {results.matches?.length > 0 ? (
@@ -319,7 +326,13 @@ export default function Matching() {
                     </div>
 
                     {/* Score Breakdown Bar */}
-                    <div className="grid grid-cols-3 gap-2 bg-slate-50 rounded-lg p-2.5 text-center text-xs">
+                    <div
+                      className={`grid ${
+                        match.graph_score !== null && match.graph_score !== undefined
+                          ? 'grid-cols-2 sm:grid-cols-4'
+                          : 'grid-cols-3'
+                      } gap-2 bg-slate-50 rounded-lg p-2.5 text-center text-xs`}
+                    >
                       <div>
                         <div className="text-[11px] text-slate-400 font-medium">Semantic Sim.</div>
                         <div className="font-bold text-slate-700">
@@ -338,6 +351,14 @@ export default function Matching() {
                           {Math.round(((match.experience_relevance ?? 1.0) * 100))}%
                         </div>
                       </div>
+                      {match.graph_score !== null && match.graph_score !== undefined && (
+                        <div>
+                          <div className="text-[11px] text-violet-500 font-medium">Skill Graph</div>
+                          <div className="font-bold text-violet-700">
+                            {Math.round(match.graph_score * 100)}%
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* AI Explanation Note */}
@@ -367,6 +388,27 @@ export default function Matching() {
                                 className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium"
                               >
                                 ✓ {skill}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Related Skills via Ontology */}
+                      {match.related_skills?.length > 0 && (
+                        <div>
+                          <div className="text-[11px] font-semibold text-slate-500 mb-1 flex items-center gap-1">
+                            <Sparkles className="w-3.5 h-3.5 text-violet-600" />
+                            Related Skills (via Skill Graph):
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {match.related_skills.map((rel, idx) => (
+                              <span
+                                key={`${rel.required}-${rel.via}-${idx}`}
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200 text-xs font-medium"
+                              >
+                                {rel.required} <span className="text-violet-400">via</span> {rel.via}
+                                {rel.depth ? ` (d${rel.depth})` : ''}
                               </span>
                             ))}
                           </div>
