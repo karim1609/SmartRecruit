@@ -389,8 +389,12 @@ def get_admin_dashboard():
 
     indexed_candidates = candidates_collection.count_documents({"embedding_id": {"$ne": None}})
 
+    from app.services.graph_service import graph_service
+    neo4j_stats = graph_service.get_stats()
+
     return {
         "role": "admin",
+        "neo4j": neo4j_stats,
         "statistics": {
             "total_users": total_users,
             "active_users": active_users,

@@ -10,6 +10,7 @@ from app.database.connection import (
     job_offers_collection,
 )
 from app.services.cache_service import cache_service
+from app.services.graph_service import graph_service
 from app.services.matching_service import matching_service
 
 logger = logging.getLogger(__name__)
@@ -142,10 +143,12 @@ def matching_health(
         pass
 
     redis_status = "connected" if cache_service._client else "unavailable"
+    neo4j_stats = graph_service.get_stats()
 
     return {
         "service": "AI Matching",
         "status": "available",
         "vector_db": qdrant_status,
         "cache": redis_status,
+        "neo4j": neo4j_stats,
     }

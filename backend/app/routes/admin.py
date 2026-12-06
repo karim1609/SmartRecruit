@@ -255,3 +255,41 @@ def get_all_applications(
         }
         for application in applications
     ]
+
+
+# ==========================================
+# NEO4J SKILL GRAPH RESYNC
+# ==========================================
+
+@router.post("/graph/resync")
+async def resync_skill_graph(
+    current_user: dict = Depends(require_role("admin"))
+):
+    """Rebuild the Neo4j skill graph from MongoDB candidates and job offers."""
+    from app.database.neo4j_client import run_neo4j
+    from app.services.cache_service import cache_service
+    from app.services.graph_service import graph_service
+
+    if not graph_service.is_enabled():
+        return {
+            "status": "disabled",
+            "message": "Neo4j skill graph is disabled (NEO4J_ENABLED=false).",
+            "synced": None,
+            "stats": graph_service.get_stats(),
+        }
+
+    synced = await run_neo4j(graph_service.sync_all_from_mongo)
+    if synced is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Neo4j is currently unavailable or failed to resync.",
+        )
+
+    cache_service.invalidate_all_matching()
+    stats = await run_neo4j(graph_service.get_stats)
+    return {
+        "status": "success",
+        "message": f"Synchronized {synced['candidates']} candidates and {synced['jobs']} job offers to Neo4j.",
+        "synced": synced,
+        "stats": stats,
+    }
