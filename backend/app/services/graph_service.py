@@ -381,16 +381,8 @@ class GraphService:
 
         req_skills = self.normalize_skills(job_required_skills)
         if not req_skills:
-            return {
-                cid: {
-                    "score": 1.0,
-                    "score_pct": 100.0,
-                    "direct": [],
-                    "related": [],
-                    "missing": [],
-                }
-                for cid in unique_cids
-            }
+            # No valid required skills -> graph scoring is not applicable (avoid 100% inflation)
+            return None
 
         try:
             with driver.session() as session:

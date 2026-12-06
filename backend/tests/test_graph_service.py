@@ -267,6 +267,20 @@ def test_direct_match_overrides_d1_d2_and_cycles_cannot_inflate_score(graph_svc)
         assert scores["missing_cand"]["missing"] == ["react", "docker", "obscure_skill"]
 
 
+def test_graph_scores_empty_or_invalid_required_skills_returns_none(graph_svc):
+    session = MagicMock()
+    driver = _make_mock_driver(session)
+
+    with patch("app.services.graph_service.settings") as mock_settings, \
+         patch("app.services.graph_service.get_neo4j_driver", return_value=driver):
+        mock_settings.NEO4J_ENABLED = True
+
+        assert graph_svc.graph_scores([], ["c1"]) is None
+        assert graph_svc.graph_scores(None, ["c1"]) is None
+        assert graph_svc.graph_scores(["   ", "\n\t"], ["c1"]) is None
+        session.run.assert_not_called()
+
+
 def test_graceful_degradation_when_driver_raises(graph_svc):
     session = MagicMock()
     session.run.side_effect = RuntimeError("Neo4j connection lost")
