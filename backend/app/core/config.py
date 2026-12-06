@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -62,6 +62,30 @@ class Settings(BaseSettings):
     NEO4J_URI: str = "bolt://neo4j:7687"
     NEO4J_USER: str = "neo4j"
     NEO4J_PASSWORD: str = Field(default="")
+    NEO4J_ENABLED: bool = False
+
+    # Hybrid Graph Matching Weights (must sum to 1.0)
+    GRAPH_WEIGHT_SEMANTIC: float = 0.40
+    GRAPH_WEIGHT_SKILLS: float = 0.25
+    GRAPH_WEIGHT_EXPERIENCE: float = 0.15
+    GRAPH_WEIGHT_GRAPH: float = 0.20
+
+    @model_validator(mode="after")
+    def validate_graph_weights(self) -> "Settings":
+        weights = (
+            self.GRAPH_WEIGHT_SEMANTIC,
+            self.GRAPH_WEIGHT_SKILLS,
+            self.GRAPH_WEIGHT_EXPERIENCE,
+            self.GRAPH_WEIGHT_GRAPH,
+        )
+        if any(w < 0.0 or w > 1.0 for w in weights):
+            raise ValueError("All GRAPH_WEIGHT_* values must be between 0.0 and 1.0.")
+        total = sum(weights)
+        if abs(total - 1.0) > 1e-6:
+            raise ValueError(
+                f"GRAPH_WEIGHT_* values must sum to 1.0 (got {total:.6f})."
+            )
+        return self
 
     # CORS
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]

@@ -10,6 +10,7 @@ from app.database.connection import (
     close_mongodb_connection,
 )
 from app.core.redis import get_redis_client, close_redis_client
+from app.database.neo4j_client import close as close_neo4j_driver
 
 from app.routes import (
     auth,
@@ -53,6 +54,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     close_mongodb_connection()
     close_redis_client()
+    close_neo4j_driver()
 
 
 app = FastAPI(
