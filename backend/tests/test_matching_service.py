@@ -150,3 +150,140 @@ def test_fallback_database_matching_when_qdrant_fails(matching_svc):
         assert len(results) == 1
         assert results[0]["candidate_id"] == str(cand_id)
         assert "fallback" in results[0]["explanation"].lower()
+
+
+def test_matching_composite_4_with_neo4j_enabled_and_related_skills(matching_svc):
+    """Candidate with Vue.js outranks candidate with no related skill for a React job in composite_4 mode."""
+    cand_vue = ObjectId()
+    cand_none = ObjectId()
+    job_id = ObjectId()
+
+    job_offer = {
+        "_id": job_id,
+        "title": "Frontend Engineer",
+        "description": "Build modern web apps with React.",
+        "required_skills": ["react"],
+        "min_experience": 2,
+        "location": "Remote",
+    }
+
+    pt1 = MagicMock(score=0.70, payload={"candidate_id": str(cand_vue)})
+    pt2 = MagicMock(score=0.70, payload={"candidate_id": str(cand_none)})
+
+    cand1_db = {
+        "_id": cand_vue,
+        "user_id": "u1",
+        "full_name": "Vue Candidate",
+        "skills": ["vue.js"],
+        "experience": [{"position": "Frontend", "years": 2.0}],
+    }
+    cand2_db = {
+        "_id": cand_none,
+        "user_id": "u2",
+        "full_name": "Other Candidate",
+        "skills": ["cobol"],
+        "experience": [{"position": "Mainframe", "years": 2.0}],
+    }
+
+    with patch("app.services.matching_service.get_qdrant_client") as mock_qdrant_fn, \
+         patch("app.services.matching_service.initialize_qdrant_collection"), \
+         patch("app.services.matching_service.candidates_collection") as mock_coll, \
+         patch("app.services.matching_service.cache_service") as mock_cache, \
+         patch("app.services.matching_service.graph_service") as mock_graph:
+
+        mock_qdrant = MagicMock()
+        mock_qdrant.query_points.return_value = MagicMock(points=[pt1, pt2])
+        mock_qdrant_fn.return_value = mock_qdrant
+        mock_coll.find.return_value = [cand1_db, cand2_db]
+        mock_cache.get.return_value = None
+
+        mock_graph.is_enabled.return_value = True
+        mock_graph.graph_scores.return_value = {
+            str(cand_vue): {
+                "score": 0.36,
+                "score_pct": 36.0,
+                "direct": [],
+                "related": [{"required": "react", "via": "vue.js", "depth": 1, "weight": 0.6, "credit": 0.36}],
+                "missing": [],
+            },
+            str(cand_none): {
+                "score": 0.0,
+                "score_pct": 0.0,
+                "direct": [],
+                "related": [],
+                "missing": ["react"],
+            },
+        }
+
+        results = matching_svc.match_candidates_for_job(job_offer, top_k=5)
+
+        assert len(results) == 2
+        assert results[0]["candidate_id"] == str(cand_vue)
+        assert results[0]["scoring_mode"] == "composite_4"
+        assert results[0]["graph_score"] == 0.36
+        # 0.40*0.70 + 0.25*0.0 + 0.15*1.0 + 0.20*0.36 = 0.28 + 0.15 + 0.072 = 0.502
+        assert results[0]["overall_score"] == pytest.approx(0.502, abs=1e-4)
+        assert results[0]["overall_score"] > results[1]["overall_score"]
+        assert results[0]["is_eligible"] is True
+        assert "partially covered via vue.js" in results[0]["explanation"].lower()
+
+        # Verify cache key includes :g1
+        mock_cache.get.assert_called_with(f"matching:job:{job_id}:top:5:g1")
+        mock_cache.set.assert_called_once()
+
+
+def test_matching_falls_back_to_composite_3_when_graph_unavailable(matching_svc):
+    """When NEO4J_ENABLED=True but graph_scores returns None, fall back silently to 50/30/20."""
+    cand_id = ObjectId()
+    job_id = ObjectId()
+    job_offer = {
+        "_id": job_id,
+        "title": "Backend Engineer",
+        "description": "Python APIs",
+        "required_skills": ["python"],
+        "min_experience": 1,
+    }
+    pt = MagicMock(score=0.80, payload={"candidate_id": str(cand_id)})
+    cand_db = {
+        "_id": cand_id,
+        "user_id": "u1",
+        "full_name": "Alice",
+        "skills": ["python"],
+        "experience": [{"position": "Dev", "years": 2.0}],
+    }
+
+    with patch("app.services.matching_service.get_qdrant_client") as mock_qdrant_fn, \
+         patch("app.services.matching_service.initialize_qdrant_collection"), \
+         patch("app.services.matching_service.candidates_collection") as mock_coll, \
+         patch("app.services.matching_service.cache_service") as mock_cache, \
+         patch("app.services.matching_service.graph_service") as mock_graph:
+
+        mock_qdrant = MagicMock()
+        mock_qdrant.query_points.return_value = MagicMock(points=[pt])
+        mock_qdrant_fn.return_value = mock_qdrant
+        mock_coll.find.return_value = [cand_db]
+        mock_cache.get.return_value = None
+
+        mock_graph.is_enabled.return_value = True
+        mock_graph.graph_scores.return_value = None  # Neo4j down or no required skills
+
+        results = matching_svc.match_candidates_for_job(job_offer, top_k=5)
+
+        assert len(results) == 1
+        assert results[0]["scoring_mode"] == "composite_3"
+        assert results[0]["graph_score"] is None
+        # 0.50*0.80 + 0.30*1.0 + 0.20*1.0 = 0.40 + 0.30 + 0.20 = 0.90
+        assert results[0]["overall_score"] == pytest.approx(0.90, abs=1e-4)
+        # Degraded composite_3 must not poison the :g1 cache
+        mock_cache.set.assert_not_called()
+
+
+def test_matching_validates_graph_weights_sum_to_one(mock_embedder):
+    with pytest.raises(ValueError, match="sum to 1.0"):
+        MatchingService(
+            embed_svc=mock_embedder,
+            graph_weight_semantic=0.5,
+            graph_weight_skills=0.5,
+            graph_weight_experience=0.2,
+            graph_weight_graph=0.2,
+        )

@@ -17,6 +17,7 @@ from app.database.connection import candidates_collection, job_offers_collection
 from app.database.qdrant import get_qdrant_client, initialize_qdrant_collection
 from app.services.cache_service import cache_service
 from app.services.embedding_service import EmbeddingService, embedding_service
+from app.services.graph_service import graph_service
 
 logger = logging.getLogger(__name__)
 
@@ -35,11 +36,29 @@ class MatchingService:
         weight_semantic: float | None = None,
         weight_skills: float | None = None,
         weight_experience: float | None = None,
+        graph_weight_semantic: float | None = None,
+        graph_weight_skills: float | None = None,
+        graph_weight_experience: float | None = None,
+        graph_weight_graph: float | None = None,
     ):
         self.embedding_service = embed_svc or embedding_service
-        self.weight_semantic = weight_semantic or getattr(settings, "MATCHING_WEIGHT_SEMANTIC", 0.50)
-        self.weight_skills = weight_skills or getattr(settings, "MATCHING_WEIGHT_SKILLS", 0.30)
-        self.weight_experience = weight_experience or getattr(settings, "MATCHING_WEIGHT_EXPERIENCE", 0.20)
+        self.weight_semantic = weight_semantic if weight_semantic is not None else getattr(settings, "MATCHING_WEIGHT_SEMANTIC", 0.50)
+        self.weight_skills = weight_skills if weight_skills is not None else getattr(settings, "MATCHING_WEIGHT_SKILLS", 0.30)
+        self.weight_experience = weight_experience if weight_experience is not None else getattr(settings, "MATCHING_WEIGHT_EXPERIENCE", 0.20)
+
+        self.graph_weight_semantic = graph_weight_semantic if graph_weight_semantic is not None else getattr(settings, "GRAPH_WEIGHT_SEMANTIC", 0.40)
+        self.graph_weight_skills = graph_weight_skills if graph_weight_skills is not None else getattr(settings, "GRAPH_WEIGHT_SKILLS", 0.25)
+        self.graph_weight_experience = graph_weight_experience if graph_weight_experience is not None else getattr(settings, "GRAPH_WEIGHT_EXPERIENCE", 0.15)
+        self.graph_weight_graph = graph_weight_graph if graph_weight_graph is not None else getattr(settings, "GRAPH_WEIGHT_GRAPH", 0.20)
+
+        graph_sum = (
+            self.graph_weight_semantic
+            + self.graph_weight_skills
+            + self.graph_weight_experience
+            + self.graph_weight_graph
+        )
+        if abs(graph_sum - 1.0) > 1e-6:
+            raise ValueError(f"Graph matching weights must sum to 1.0 (got {graph_sum:.6f}).")
 
     def match_candidates_for_job(
         self,
@@ -56,7 +75,8 @@ class MatchingService:
         :return: List of candidate match objects sorted by overall_score descending.
         """
         job_id = str(job.get("_id") or job.get("id") or "transient")
-        cache_key = f"matching:job:{job_id}:top:{top_k}"
+        graph_flag = 1 if graph_service.is_enabled() else 0
+        cache_key = f"matching:job:{job_id}:top:{top_k}:g{graph_flag}"
 
         # 1. Check Redis cache
         if use_cache and job_id != "transient":
@@ -176,6 +196,16 @@ class MatchingService:
         min_experience = float(job.get("min_experience") or 0.0)
         job_location = (job.get("location") or "").strip().lower()
 
+        # Optional Neo4j skill graph lookup (one Cypher query for all hydrated candidates)
+        hydrated_cids = [str(c["_id"]) for c in db_candidates]
+        graph_results = (
+            graph_service.graph_scores(required_skills, hydrated_cids)
+            if graph_service.is_enabled() and required_skills and hydrated_cids
+            else None
+        )
+        use_composite_4 = graph_results is not None
+        scoring_mode = "composite_4" if use_composite_4 else "composite_3"
+
         for cand_id_str, sim_score in vector_matches.items():
             candidate = cand_map.get(cand_id_str)
             if not candidate:
@@ -204,12 +234,24 @@ class MatchingService:
                 or cand_location in job_location
             )
 
-            # D. Overall composite score
-            overall = (
-                (self.weight_semantic * sim_score)
-                + (self.weight_skills * skills_score)
-                + (self.weight_experience * exp_score)
-            )
+            # D. Optional Graph Score & Overall composite score
+            cand_graph = graph_results.get(cand_id_str) if use_composite_4 and graph_results else None
+            graph_score = cand_graph["score"] if cand_graph is not None else None
+            related_skills = cand_graph.get("related", []) if cand_graph is not None else []
+
+            if use_composite_4 and graph_score is not None:
+                overall = (
+                    (self.graph_weight_semantic * sim_score)
+                    + (self.graph_weight_skills * skills_score)
+                    + (self.graph_weight_experience * exp_score)
+                    + (self.graph_weight_graph * graph_score)
+                )
+            else:
+                overall = (
+                    (self.weight_semantic * sim_score)
+                    + (self.weight_skills * skills_score)
+                    + (self.weight_experience * exp_score)
+                )
             overall_score = round(max(0.0, min(1.0, overall)), 4)
 
             # E. Eligibility evaluation
@@ -222,7 +264,7 @@ class MatchingService:
                     f"Requires {min_experience:.0f} yrs experience (candidate has {cand_exp_years:.1f} yrs)"
                 )
 
-            if required_skills and len(matched_skills) == 0:
+            if required_skills and len(matched_skills) == 0 and not related_skills:
                 is_eligible = False
                 eligibility_notes.append("None of the required skills matched")
 
@@ -235,6 +277,7 @@ class MatchingService:
                 cand_exp_years,
                 min_experience,
                 is_eligible,
+                related_skills=related_skills,
             )
 
             cand_user_id = str(candidate.get("user_id") or "")
@@ -255,6 +298,9 @@ class MatchingService:
                 "semantic_similarity": sim_score,
                 "skills_compatibility": skills_score,
                 "experience_relevance": exp_score,
+                "graph_score": graph_score,
+                "related_skills": related_skills,
+                "scoring_mode": scoring_mode,
                 "matched_skills": [s.title() for s in matched_skills],
                 "missing_skills": [s.title() for s in missing_skills],
                 "candidate_skills": candidate.get("skills", []),
@@ -273,8 +319,14 @@ class MatchingService:
         results.sort(key=lambda r: r["overall_score"], reverse=True)
         top_results = results[:top_k]
 
-        # 8. Cache in Redis
-        if use_cache and job_id != "transient" and top_results:
+        # 8. Cache in Redis (skip caching degraded composite_3 under :g1 if Neo4j was temporarily down)
+        should_cache = (
+            use_cache
+            and job_id != "transient"
+            and top_results
+            and not (graph_flag == 1 and not use_composite_4 and bool(required_skills))
+        )
+        if should_cache:
             cache_service.set(cache_key, top_results)
 
         return top_results
@@ -330,6 +382,7 @@ class MatchingService:
         cand_exp: float,
         min_exp: float,
         is_eligible: bool,
+        related_skills: list[dict[str, Any]] | None = None,
     ) -> str:
         """Construct a clear, transparent explanation for recruiter evaluation."""
         parts: list[str] = []
@@ -344,6 +397,15 @@ class MatchingService:
             parts.append(f"Matched {len(matched_skills)}/{len(required_skills)} required skills.")
         else:
             parts.append("No specific skills required.")
+
+        if related_skills:
+            rel_notes = [
+                f"{str(rel.get('required', '')).title()} partially covered via {str(rel.get('via', '')).title()}"
+                for rel in related_skills[:3]
+                if rel.get("required") and rel.get("via")
+            ]
+            if rel_notes:
+                parts.append(f"Skill graph credit: {'; '.join(rel_notes)}.")
 
         if min_exp > 0:
             parts.append(f"Candidate has {cand_exp:.1f} years of experience vs {min_exp:.0f} required.")
@@ -400,6 +462,9 @@ class MatchingService:
                 "semantic_similarity": score,
                 "skills_compatibility": score,
                 "experience_relevance": 1.0,
+                "graph_score": None,
+                "related_skills": [],
+                "scoring_mode": "composite_3",
                 "matched_skills": [s.title() for s in matched],
                 "missing_skills": [s.title() for s in missing],
                 "candidate_skills": cand.get("skills", []),

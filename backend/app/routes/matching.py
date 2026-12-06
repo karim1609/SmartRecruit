@@ -115,9 +115,11 @@ def match_candidates(
         )
 
     # 7. Return matching results
+    scoring_mode = matches[0].get("scoring_mode", "composite_3") if matches else "composite_3"
     return {
         "job_id": str(job["_id"]),
         "job_title": job.get("title"),
+        "scoring_mode": scoring_mode,
         "total_matches": len(matches),
         "matches": matches
     }
