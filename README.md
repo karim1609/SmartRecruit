@@ -9,7 +9,8 @@
 [![Qdrant](https://img.shields.io/badge/Qdrant-Vector_DB-DC2626.svg?style=for-the-badge&logo=qdrant&logoColor=white)](https://qdrant.tech)
 [![MongoDB](https://img.shields.io/badge/MongoDB-8.0-47A248.svg?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com)
 [![Redis](https://img.shields.io/badge/Redis-7.0-DC382D.svg?style=for-the-badge&logo=redis&logoColor=white)](https://redis.io)
-[![Pytest](https://img.shields.io/badge/Pytest-56_Passed-0A9EDC.svg?style=for-the-badge&logo=pytest&logoColor=white)](https://docs.pytest.org)
+[![Neo4j](https://img.shields.io/badge/Neo4j-5_Optional-008CC1.svg?style=for-the-badge&logo=neo4j&logoColor=white)](https://neo4j.com)
+[![Pytest](https://img.shields.io/badge/Pytest-72_Passed-0A9EDC.svg?style=for-the-badge&logo=pytest&logoColor=white)](https://docs.pytest.org)
 
 **SmartRecruit** is an enterprise-grade applicant tracking and intelligent matching platform designed to streamline the end-to-end hiring cycle. Combining multi-tenant recruitment management with modern semantic search vectors, it automatically extracts, parses, embeds, and ranks candidates against job requirements with sub-second latency.
 
@@ -50,7 +51,7 @@
 
 SmartRecruit is built on a decoupled, microservices-oriented architecture orchestrated via Docker Compose:
 
-> 📘 **Dedicated Architecture Portal & Interactive Presentation**: Explore the complete [Architecture Engineering Report](docs/architecture/architecture-report.md), standalone [Interactive HTML Architecture Presentation](docs/architecture/index.html), and [Mermaid Blueprint Directory](docs/architecture/README.md).
+> 📘 **Dedicated Architecture Portal & Interactive Presentation**: Explore the complete [Architecture Engineering Report](docs/architecture/architecture-report.md), [Neo4j Skill Graph Model](docs/architecture/graph-model.md), standalone [Interactive HTML Architecture Presentation](docs/architecture/index.html), and [Mermaid Blueprint Directory](docs/architecture/README.md).
 
 ```mermaid
 flowchart TD
@@ -67,7 +68,7 @@ flowchart TD
     subgraph Services["Backend Service Layer (backend/app/services/)"]
         AuthFlow["AuthService + VerificationService\n+ EmailService"]
         CVFlow["CVService -> DocumentExtractionService\n-> CVParsingService -> EmbeddingService"]
-        MatchFlow["MatchingService -> EmbeddingService\n+ CacheService"]
+        MatchFlow["MatchingService -> EmbeddingService\n+ CacheService + GraphService"]
     end
     
     Backend --> Services
@@ -76,6 +77,7 @@ flowchart TD
         MongoDB[("MongoDB 8.0\nPrimary Datastore")]
         Qdrant[("Qdrant Vector DB\n384-d Cosine Embeddings")]
         Redis[("Redis 7.0\nMatching Cache & OTP Lua")]
+        Neo4j[("Neo4j 5 (Optional)\nSkill Ontology Graph")]
         Disk[("Uploads Volume\n/app/uploads/cvs/")]
         Mailpit[("Mailpit / SMTP\nTransactional Emails")]
     end
@@ -85,10 +87,12 @@ flowchart TD
     AuthFlow -->|Verification Email| Mailpit
     CVFlow -->|Profile, Skills & Raw Text| MongoDB
     CVFlow -->|UUIDv5 Vectors| Qdrant
+    CVFlow -->|HAS_SKILL Sync| Neo4j
     CVFlow -->|Original CV Files| Disk
     CVFlow -->|Invalidate matching:*| Redis
     MatchFlow -->|Check / Store Top-K| Redis
     MatchFlow -->|Cosine Vector Search| Qdrant
+    MatchFlow -->|Related Skill Graph Score| Neo4j
     MatchFlow -->|Hydrate Profiles & Fallback| MongoDB
 ```
 
@@ -110,29 +114,36 @@ All core business logic resides in [`backend/app/services/`](backend/app/service
 | **`cv_extraction_service.py`** | `CVExtractionService` (`cv_extraction_service`) | Standardized interface alias re-exporting `DocumentExtractionService` and extraction exceptions. | `document_extraction_service.py` |
 | **`cv_parsing_service.py`** | `CVParsingService` (`cv_parsing_service`) | Deterministic bilingual (EN/FR) parser: segments CV sections, extracts contact info, summary, technical/soft skills taxonomy, work experience, education, certifications, languages, projects, and `years_of_experience`. | Pure Python regex & taxonomy dictionaries (`TECHNICAL_SKILLS_TAXONOMY`, `SOFT_SKILLS_LIST`) |
 | **`embedding_service.py`** | `EmbeddingService` (`embedding_service`) | Thread-safely lazy-loads `sentence-transformers/all-MiniLM-L6-v2`; formats CV dictionaries (`generate_cv_embedding`) and job offers (`generate_job_embedding`) into L2-normalized **384-d** vectors (8,000-char cap). | `sentence-transformers` (Hugging Face model inference) |
-| **`matching_service.py`** | `MatchingService` (`matching_service`) | Runs `match_candidates_for_job`: checks Redis cache -> encodes job -> searches Qdrant (`candidates` collection, auto-indexing if empty) -> hydrates MongoDB candidates & user emails -> computes weighted score + eligibility -> caches Top-K. Falls back to MongoDB skill matching if Qdrant fails. | `EmbeddingService`, `CacheService`, Qdrant, MongoDB (`candidates`, `users`), `CVService` (lazy auto-sync) |
-| **`cache_service.py`** | `CacheService` (`cache_service`) | Wraps Redis JSON serialization (`CacheJSONEncoder` for dates/sets) with 3600s default TTL and `SCAN`-based wildcard invalidation (`invalidate_job_matching`, `invalidate_all_matching`). Gracefully degrades if Redis is offline. | Redis (`matching:job:{id}:top:{k}`) |
+| **`matching_service.py`** | `MatchingService` (`matching_service`) | Runs `match_candidates_for_job`: checks Redis cache (`:g0`/`:g1`) -> encodes job -> searches Qdrant (`candidates` collection, auto-indexing if empty) -> hydrates MongoDB candidates & user emails -> optionally queries `GraphService` -> computes `composite_4` (`0.40/0.25/0.15/0.20`) or `composite_3` (`0.50/0.30/0.20`) -> caches Top-K. Falls back to MongoDB skill matching if Qdrant fails. | `EmbeddingService`, `CacheService`, `GraphService`, Qdrant, MongoDB (`candidates`, `users`), `CVService` (lazy auto-sync) |
+| **`graph_service.py`** | `GraphService` (`graph_service`) | Optional Neo4j skill ontology & graph scoring layer: manages uniqueness constraints, seeds `skill_ontology.json`, strictly replaces `HAS_SKILL` / `REQUIRES` relations transactionally, computes single-Cypher depth-0/1/2 scores, and degrades gracefully if disabled or offline. | Neo4j (`neo4j_client.py`), `skill_ontology.json`, MongoDB (`candidates`, `job_offers`) |
+| **`cache_service.py`** | `CacheService` (`cache_service`) | Wraps Redis JSON serialization (`CacheJSONEncoder` for dates/sets) with 3600s default TTL and `SCAN`-based wildcard invalidation (`invalidate_job_matching`, `invalidate_all_matching`). Gracefully degrades if Redis is offline. | Redis (`matching:job:{id}:top:{k}:g{0\|1}`) |
 
 ### 2. Route-to-Service Wiring
 
 - **Auth Routes (`/auth/*`)** → `auth_service` → `verification_service` + `email_service` + MongoDB
-- **Candidate Routes (`/candidates/me/cv`, `DELETE /candidates/me/cv`)** → `cv_service` → extraction + parsing + disk + embedding + Qdrant + MongoDB + `cache_service`
-- **Candidate Skill Sync (`POST /candidates/me/cv/extract-skills`)** → `cv_extraction_service` + `cv_parsing_service` + `embedding_service` + MongoDB + Qdrant + `cache_service`
-- **Matching Routes (`/matching/job/{id}`, `/matching/health`)** → `cache_service` + `matching_service` → `embedding_service` + Qdrant + MongoDB
+- **Candidate Routes (`/candidates/me/cv`, `DELETE /candidates/me/cv`)** → `cv_service` → extraction + parsing + disk + embedding + Qdrant + MongoDB + Neo4j (`run_neo4j`) + `cache_service`
+- **Candidate Skill Sync (`POST /candidates/me/cv/extract-skills`)** → `cv_extraction_service` + `cv_parsing_service` + `embedding_service` + MongoDB + Qdrant + Neo4j (`run_neo4j`) + `cache_service`
+- **Job Offer Routes (`/job-offers/*`)** → MongoDB + `graph_service.upsert_job` / `delete_job` + `cache_service.invalidate_job_matching`
+- **Matching Routes (`/matching/job/{id}`, `/matching/health`)** → `cache_service` + `matching_service` + `graph_service` → `embedding_service` + Qdrant + MongoDB + Neo4j
+- **Admin Graph Resync (`POST /admin/graph/resync`)** → `graph_service.sync_all_from_mongo` (`run_neo4j`) + `cache_service.invalidate_all_matching`
 - **Application Routes (`POST /applications/`)** → MongoDB + `BackgroundTasks` → `email_service.send_application_confirmation`
 
 ---
 
 ## ⚡ The AI Matching Engine
 
-The core matching service evaluates candidates through a multi-dimensional ranking function designed to balance pure semantic comprehension with strict qualification requirements:
+The core matching service evaluates candidates through a multi-dimensional ranking function with two modes:
 
-$$\text{Overall Score} = \left( w_{\text{semantic}} \cdot S_{\text{cosine}} \right) + \left( w_{\text{skills}} \cdot S_{\text{skills}} \right) + \left( w_{\text{experience}} \cdot S_{\text{experience}} \right)$$
+* **Default 3-Factor Mode (`composite_3`, when `NEO4J_ENABLED=false` or Neo4j is unavailable):**
+  $$\text{Overall Score} = 0.50 \cdot S_{\text{cosine}} + 0.30 \cdot S_{\text{skills}} + 0.20 \cdot S_{\text{experience}}$$
+* **Hybrid Graph Mode (`composite_4`, when `NEO4J_ENABLED=true`, Neo4j is reachable, and the job defines required skills):**
+  $$\text{Overall Score} = 0.40 \cdot S_{\text{cosine}} + 0.25 \cdot S_{\text{skills}} + 0.15 \cdot S_{\text{experience}} + 0.20 \cdot S_{\text{graph}}$$
 
 Where:
-- **$w_{\text{semantic}} = 0.50$**: Normalized cosine similarity between job vector and candidate CV vector retrieved from Qdrant.
-- **$w_{\text{skills}} = 0.30$**: Required-skill coverage ratio (`|matched_skills| / |required_skills|`, matching exact or substring skill names case-insensitively).
-- **$w_{\text{experience}} = 0.20$**: Linear ratio comparing candidate experience years against the required minimum (`min(1.0, candidate_years / min_experience)`).
+- **$S_{\text{cosine}}$**: Normalized cosine similarity between job vector and candidate CV vector retrieved from Qdrant.
+- **$S_{\text{skills}}$**: Required-skill coverage ratio (`|matched_skills| / |required_skills|`, matching exact or substring skill names case-insensitively).
+- **$S_{\text{experience}}$**: Linear ratio comparing candidate experience years against the required minimum (`min(1.0, candidate_years / min_experience)`).
+- **$S_{\text{graph}}$**: Ontology-aware skill graph score computed in one Cypher query (`1.0` direct, `0.6 * weight` depth-1, `0.3` depth-2, `0.0` missing). See [Neo4j Skill Graph Model](docs/architecture/graph-model.md) for full formulas and examples.
 
 ```text
 [ Uploaded CV (PDF/DOCX/TXT/DOC) ]
@@ -254,8 +265,9 @@ FastAPI provides self-documenting interactive API documentation:
 | **Authentication** | `/auth/register` | Public | Register candidate or recruiter account |
 | | `/auth/login` | Public | Authenticate and obtain JWT bearer token |
 | | `/auth/verify-email` | Public | Verify account with 6-digit email code |
-| **AI Matching** | `/matching/job/{id}` | Recruiter, Admin | Query top-K matched candidates with affinity scores |
-| | `/matching/health` | Recruiter, Admin | Inspect status of Qdrant and Redis connections |
+| **AI Matching** | `/matching/job/{id}` | Recruiter, Admin | Query top-K matched candidates with affinity scores (`composite_3` / `composite_4`) |
+| | `/matching/health` | Recruiter, Admin | Inspect status of Qdrant, Redis, and Neo4j graph telemetry |
+| **Admin** | `/admin/graph/resync` | Admin | Rebuild Neo4j skill graph from MongoDB (`POST`) |
 | **Candidates** | `/candidates/me` | Candidate | Retrieve/update candidate profile & skills |
 | | `/candidates/me/cv` | Candidate | Upload, download, or delete candidate CV document |
 | | `/candidates/me/cv/extract-skills` | Candidate | Re-extract skills from attached CV into profile & Qdrant |
@@ -277,7 +289,8 @@ SmartRecruit/
 ├── backend/
 │   ├── app/
 │   │   ├── core/                  # Security, JWT, Redis client, Config
-│   │   ├── database/              # MongoDB & Qdrant vector store connections
+│   │   ├── database/              # MongoDB, Qdrant & optional Neo4j clients
+│   │   ├── data/                  # Data-driven skill_ontology.json (aliases & edges)
 │   │   ├── models/                # Pydantic schemas (User, Candidate, Job, Application)
 │   │   ├── routes/                # FastAPI router endpoints
 │   │   └── services/              # Business logic & AI pipelines
@@ -285,12 +298,13 @@ SmartRecruit/
 │   │       ├── auth_service.py                # Registration, login, verification & JWT issuance
 │   │       ├── verification_service.py        # Redis HMAC-SHA256 6-digit OTP & Lua validation
 │   │       ├── email_service.py               # Jinja2 templates & aiosmtplib async dispatcher
-│   │       ├── cv_service.py                  # Central CV orchestrator & Qdrant sync
+│   │       ├── cv_service.py                  # Central CV orchestrator, Qdrant & Neo4j sync
 │   │       ├── document_extraction_service.py # Core text extractor (PDF, DOCX, DOC, TXT)
 │   │       ├── cv_extraction_service.py       # Standardized alias wrapper for extraction service
 │   │       ├── cv_parsing_service.py          # Bilingual (EN/FR) deterministic CV parser
 │   │       ├── embedding_service.py           # SentenceTransformers 384-d dense embeddings
-│   │       ├── matching_service.py            # Composite 50/30/20 ranking & DB fallback
+│   │       ├── graph_service.py               # Optional Neo4j skill graph & depth-1/2 scoring
+│   │       ├── matching_service.py            # Composite ranking (3/4-factor) & DB fallback
 │   │       └── cache_service.py               # Redis JSON caching & wildcard invalidator
 │   ├── scripts/
 │   │   └── seed_demo_data.py      # Automated generator of candidates & PDF CVs
