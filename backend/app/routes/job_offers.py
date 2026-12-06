@@ -22,6 +22,7 @@ from app.core.dependencies import (
     get_current_user,
     require_role
 )
+from app.services.cache_service import cache_service
 from app.services.graph_service import graph_service
 
 from app.models.job_offer import (
@@ -340,6 +341,7 @@ def update_job_offer(
 
     updated_job["id"] = str(updated_job["_id"])
     graph_service.upsert_job(updated_job["id"], updated_job.get("required_skills") or [])
+    cache_service.invalidate_job_matching(updated_job["id"])
 
     return updated_job
 
@@ -371,5 +373,6 @@ def delete_job_offer(
         "_id": job["_id"]
     })
     graph_service.delete_job(str(job["_id"]))
+    cache_service.invalidate_job_matching(str(job["_id"]))
 
     return None
